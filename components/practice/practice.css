@@ -1,0 +1,67 @@
+/* Practicar: la frase y el botón de grabar no se mueven de un estado a otro.
+   El diálogo baja con la página (no tiene su propia barra): así el cielo sigue detrás y se apaga donde hay letras. */
+.practice { position: absolute; inset: 0 0 auto; width: 100%; max-width: none; height: auto; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
+.practice::backdrop { background: none; }
+.practice:focus { outline: none; }
+body:has(> .practice[open]) > .page { display: none; }
+html:has(.practice[open]) { scrollbar-gutter: stable; }
+.practice .bar { justify-content: space-between; }
+.steps { display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+.steps .tap { margin-inline: 0; } .steps .tap:last-child { margin-right: -.75rem; }
+
+.item { padding-top: var(--r); }
+.item h1 { display: flex; flex-wrap: wrap; gap: calc(.75 * var(--r)) .625rem; }
+.wd { display: inline-grid; justify-items: start; }
+.wd .en { font-size: var(--l); font-weight: 300; line-height: calc(1.375 * var(--r)); }
+.wd .snd { padding-bottom: .35em; }
+.item[data-one] h1 .en { font-size: min(var(--xl), min(var(--column), 100vw - 3rem) / (var(--n) * .52)); line-height: 1.15; }
+.item[data-one] h1 .snd { font-size: var(--l); line-height: calc(1.375 * var(--r)); }
+.item > .es { margin-top: calc(var(--r) / 2); }
+.item > .acts { margin-top: calc(var(--r) / 2); }
+.tell { min-height: calc(1.5 * var(--r)); }
+
+/* ---------- Marcas: bien brilla; con dudas, puntos; mal se apaga y lleva onda, como en un corrector; no se oyó, tachada ---------- */
+.wd[data-mark="regular"] .said, [data-mark="regular"]:not(.wd) { text-decoration: underline 2px dotted var(--en); text-underline-offset: .3em; text-decoration-skip-ink: none; }
+.wd[data-mark="mal"] .said, [data-mark="mal"]:not(.wd) { text-decoration: underline 1.5px wavy var(--en); text-underline-offset: .3em; text-decoration-skip-ink: none; }
+.wd:is([data-mark="mal"], [data-mark="omitida"]) .en { color: var(--ui); }
+.wd[data-mark="omitida"] .en, .practice s { text-decoration: line-through 1px var(--en); }
+
+/* ---------- El botón de grabar ---------- */
+.record { display: inline-flex; align-items: center; gap: 1.5rem; margin-top: calc(var(--r) / 2); }
+.disc { position: relative; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; border-radius: 50%; background: var(--en); color: var(--black); }
+/* Crece con la voz: se ve que está oyendo aunque la frase larga tape los puntos */
+.disc::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--en); border-radius: 50%; opacity: calc(var(--level) * .8); transform: scale(calc(1 + var(--level) * .3)); transition: transform .1s, opacity .1s; }
+.disc .icon { width: 1.75rem; height: 1.75rem; }
+.record .name { font-size: var(--l); font-weight: 300; color: var(--ui); }
+.record[aria-disabled="true"] { cursor: default; }
+@media (hover: hover) { .record:not([aria-disabled="true"]):hover .name { color: var(--en); } }
+
+.now { scroll-margin-top: calc(var(--bar) + var(--r)); min-height: calc(6 * var(--r)); margin-top: calc(1.5 * var(--r)); }
+.now b { font-weight: 500; color: var(--en); }
+.now h2 b { font-weight: 300; }
+.intro p + p { margin-top: calc(var(--r) / 2); }
+.heard { display: grid; grid-template-columns: minmax(0, 1fr) 2.75rem; column-gap: 1rem; align-items: center; margin-block: calc(var(--r) / 2); }
+.heard .tap { margin-right: -.75rem; justify-self: end; }
+.heard .time { text-align: right; font-variant-numeric: tabular-nums; }
+.wave { display: block; width: 100%; height: var(--r); overflow: visible; fill: var(--en); }
+
+.misses > li { margin-top: calc(2 * var(--r)); }
+.misses .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; column-gap: 1rem; min-height: calc(1.25 * var(--r)); align-items: center; }
+.misses .tip { margin-top: calc(var(--r) / 4); }
+.misses .fold { margin-top: calc(var(--r) / 4); }
+.each li { display: grid; grid-template-columns: 2.5rem 2.5rem minmax(0, 1fr); column-gap: 1rem; padding-block: .25rem; }
+.each .en { color: var(--en); justify-self: start; }
+.native p, .native .act { margin-top: calc(var(--r) / 2); }
+.key { display: flex; gap: 1.5rem; align-items: center; }
+.key input { flex: 1; min-width: 0; padding-block: .5rem; border-bottom: 1px solid var(--line); }
+
+/* En el celular queda abajo, al alcance del pulgar */
+@media (max-width: 44rem) {
+  .practice .page { padding-bottom: 9rem; }
+  .record { position: fixed; inset: auto 0 0; z-index: 6; flex-direction: column; justify-content: center; gap: .25rem; margin: 0; padding: .75rem 0 max(.75rem, env(safe-area-inset-bottom)); background: var(--black); }
+  .record::before { content: ""; position: absolute; inset: auto 0 100%; height: 1.5rem; background: linear-gradient(transparent, var(--black)); pointer-events: none; }
+  .disc { width: 4.25rem; height: 4.25rem; }
+  .record .name { font-size: var(--s); font-weight: 400; line-height: 1.5rem; }
+  .now { margin-top: 0; } .tell { min-height: calc(.75 * var(--r)); }
+}

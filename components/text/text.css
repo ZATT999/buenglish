@@ -1,0 +1,63 @@
+/* ---------- Texto: inglés grande, su sonido pegado debajo, y la explicación en su sitio ---------- */
+.text-empty { padding-top: var(--r); }
+.text-empty > * + * { margin-top: calc(var(--r) / 2); }
+.text-bar { display: flex; flex-wrap: wrap; align-items: center; font-size: var(--s); }
+.text-bar > .acts:first-child { margin-right: auto; }
+.text-bar .looks { gap: 0 1rem; }
+.text-bar .looks + .looks { margin-left: 1.75rem; }
+.text-bar [data-off] { visibility: hidden; } /* sin pronunciación a la vista no hay nada que elegir */
+
+.sentences { margin-top: var(--r); }
+.sentence { --row: calc(1.125 * var(--r)); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.25rem; scroll-margin-block: 1rem calc(2 * var(--r)); }
+.sentence + .sentence { margin-top: calc(2.25 * var(--r)); }
+.sentence > * { grid-column: 1; }
+.sentence > .side { grid-area: 1 / 2 / span 3; display: grid; align-content: start; } /* más alto que una frase de un renglón: no debe empujar la traducción */
+.side .tap { margin-block: calc((var(--row) - 2.75rem) / 2) .3rem; }
+.side .tap + .tap { margin-top: 0; }
+
+.own { line-height: var(--row); padding-bottom: .4rem; }
+.words { line-height: var(--row); overflow-wrap: anywhere; }
+.word { display: inline-grid; grid-template-columns: minmax(0, auto); max-width: 100%; margin-bottom: calc(.625 * var(--r)); outline-offset: .15rem; }
+.word[role] { cursor: pointer; }
+.word > .sound { min-height: calc(.75 * var(--r)); font-size: var(--s); font-weight: 400; line-height: calc(.75 * var(--r)); }
+.word .sign { display: none; }
+.word[data-open] > .spell { text-decoration: underline 1px; text-underline-offset: .2em; }
+@media (hover: hover) { .word[role]:hover > .spell { text-decoration: underline 1px; text-underline-offset: .2em; } }
+[data-look="text"] .sound, [data-look="said"] .spell { display: none; }
+:is([data-look="text"], [data-look="said"]) .sentence { --row: calc(1.375 * var(--r)); }
+:is([data-look="text"], [data-look="said"]) .word { display: inline; }
+:is([data-look="text"], [data-look="said"]) .words { margin-bottom: calc(var(--r) / 2); }
+[data-look="said"] .word > .sound { font: inherit; }
+[data-look="said"] .word .sign { display: inline; color: var(--ui); }
+/* Al escuchar todo, solo brilla la frase que suena */
+.word > *, .word b { transition: color .2s; }
+[data-reading] .sentence:not([data-now]) .word :is(.spell, b) { color: var(--ui); }
+
+.word-line { margin-bottom: calc(var(--r) / 2); }
+.word-line .lemma { display: block; }
+.word-line .said { margin-left: .5rem; }
+.word-line .acts { font-size: var(--s); }
+
+.parts { font-size: var(--s); gap: 0 1.5rem; }
+.parts .act { text-decoration: underline 1px var(--line); text-underline-offset: .4em; }
+.parts .act[aria-expanded="true"] { color: var(--en); text-decoration-color: currentColor; }
+.explained .inside { padding-block: calc(var(--r) / 4); }
+.explained .en { color: var(--en); }
+.sentence .parts { margin-right: -3.25rem; }
+.explained .pair { margin-right: -3.25rem; column-gap: 1.25rem; }
+.fix { margin-bottom: calc(var(--r) / 2); }
+.line-said { font-size: var(--s); line-height: calc(.8 * var(--r)); padding-bottom: .2rem; }
+.waiting { position: relative; padding-bottom: 2.75rem; }
+.waiting > .ui { position: absolute; }
+.ghost { visibility: hidden; }
+.code { display: flex; gap: 1.25rem; align-items: center; }
+.code input { flex: 1; min-width: 0; min-height: 2.75rem; border-bottom: 1px solid var(--line); }
+.text-end .act { margin-bottom: calc(var(--r) / 4); }
+
+@media (max-width: 44rem) {
+  .text-bar > .acts:first-child { flex-basis: 100%; }
+  .text-bar .looks + .looks { margin-left: auto; }
+  .parts { gap: 0 .9rem; }
+  .word-line .cols { display: block; }
+  .word-line .cols > span { display: block; }
+}
