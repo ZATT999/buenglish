@@ -12,11 +12,16 @@ const USES: Record<string, Use[]> = {
     ["sorrow", "Una tristeza honda", "formal", "Se oye sobre todo en canciones y en «drown your sorrows».", ["Quería ahogar sus penas.", "He wanted to drown his sorrows."]],
     ["sentence", "El castigo de un juez", "técnico", "La pena de muerte es «the death penalty».", ["Le dieron una pena de diez años.", "He got a ten-year sentence."]],
   ],
-  "me da pena|que pena me da|dar pena": [
+  "me da pena|que pena me da": [
     ["I'm embarrassed", "Sientes vergüenza", n, "Con lo que te da pena detrás: «to» y la acción.", ["Me da pena preguntarle.", "I'm embarrassed to ask him."]],
     ["I'm shy", "Te cuesta hablar con alguien", n, "Habla de cómo eres; «embarrassed», de lo que sientes en ese momento.", ["No bailo porque me da pena.", "I don't dance because I'm shy."]],
     ["I feel bad", "Sientes que molestas", n, "Detrás va la acción terminada en «-ing».", ["Me da pena molestarte tan tarde.", "I feel bad bothering you so late."]],
     ["I feel sorry for", "Alguien te da lástima", n, "Detrás va la persona o el animal, nunca lo que pasó.", ["Me da pena ese perrito.", "I feel sorry for that little dog."]],
+  ],
+  "dar pena": [
+    ["be embarrassed", "Alguien siente vergüenza", n, "Con lo que da pena detrás: «to» y la acción.", ["¿Te da pena preguntar?", "Are you embarrassed to ask?"]],
+    ["feel bad", "Siente que molesta", n, "Detrás va la acción terminada en «-ing».", ["Nos da pena llegar tan tarde.", "We feel bad showing up so late."]],
+    ["feel sorry for", "Alguien le da lástima", n, "Detrás va la persona o el animal, nunca lo que pasó.", ["¿No te da pena ese perrito?", "Don't you feel sorry for that little dog?"]],
   ],
   "que pena|que pena con usted|que pena contigo": [
     ["I'm so sorry", "Te disculpas", n, "Es lo que un colombiano quiere decir casi siempre. «What a shame» no sirve para disculparse.", ["¡Qué pena la demora!", "I'm so sorry for the delay!"]],
@@ -103,10 +108,14 @@ const USES: Record<string, Use[]> = {
     ["drag", "Algo aburrido o pesado", i, "Con «a»: «what a drag».", ["¡Qué pereza! Toca madrugar.", "What a drag! We have to get up early."]],
     ["laziness", "El defecto", n, "De alguien que siempre es así: «lazy».", ["La pereza es su peor defecto.", "Laziness is her worst flaw."]],
   ],
-  "me da pereza|que pereza|dar pereza": [
+  "me da pereza": [
     ["I don't feel like it", "No tienes ganas", i, "Si dices de qué, cambia «it» por la acción: «I don't feel like cooking».", ["¿Salimos? No, me da pereza.", "Should we go out? No, I don't feel like it."]],
     ["I can't be bothered", "No vale la pena el esfuerzo", i, "Más fuerte; se oye más en el Reino Unido.", ["Me da pereza discutir con él.", "I can't be bothered to argue with him."]],
+  ],
+  "dar pereza": [["don't feel like it", "Alguien no tiene ganas", i, "Con «he» o «she», «doesn't». Si dices de qué, cambia «it» por la acción.", ["A ellos les da pereza salir.", "They don't feel like going out."], ["Le da pereza cocinar.", "She doesn't feel like cooking."]]],
+  "que pereza": [
     ["what a drag", "Algo aburrido o pesado", i, "Solo, como exclamación.", ["¡Qué pereza! Otra reunión.", "What a drag! Another meeting."]],
+    ["I don't feel like it", "No tienes ganas", i, "Si dices de qué, cambia «it» por la acción: «I don't feel like cooking».", ["¿Salimos? ¡Qué pereza!", "Go out? I don't feel like it."]],
   ],
   "no tengo ganas|no tengo ganas de": [
     ["I don't feel like it", "No quieres hacerlo", n, "Si dices de qué, cambia «it» por la acción: «I don't feel like going».", ["Hoy no tengo ganas de salir.", "I don't feel like going out today."]],
@@ -152,7 +161,7 @@ const USES: Record<string, Use[]> = {
     ["would you like", "Ofreces algo con cortesía", n, "Lo que se le dice a una visita.", ["¿Le provoca algo de tomar?", "Would you like something to drink?"]],
   ],
   "me provoca": [["I feel like", "Se te antoja algo", i, "Detrás va la cosa, o la acción terminada en «-ing».", ["Me provoca un helado.", "I feel like having ice cream."]]],
-  "me regala|me regalas|regalame": [
+  "me regala|me regalas|regalame|regaleme": [
     ["can I have", "Pides algo en un negocio", n, "«Give me a gift» sería pedir un regalo.", ["¿Me regala un agua, por favor?", "Can I have a water, please?"]],
     ["could you give me", "Pides algo con cortesía", n, "Para un dato o un favor pequeño.", ["¿Me regalas tu número?", "Could you give me your number?"]],
   ],
@@ -214,6 +223,7 @@ const USES: Record<string, Use[]> = {
     ["piss off", "Hace enojar mucho", "vulgar", "La persona va en medio: «it pisses me off».", ["Me sacó la piedra.", "He really pissed me off."]],
     ["drive crazy", "Molesta mucho", i, "Más suave. La persona va en medio.", ["Ese ruido me saca la piedra.", "That noise drives me crazy."]],
   ],
+  "traga": [["crush", "La persona que te gusta", i, "Con «have» y «on»: «I have a crush on him».", ["Mi traga me escribió.", "My crush texted me."]]],
   "tragado|tragada|estar tragado": [["crazy about", "Muy enamorado", i, "Detrás va la persona.", ["Estoy tragado de ella.", "I'm crazy about her."]]],
   "canson|cansona": [["annoying", "Alguien que molesta", n, "«Tired» es cansado.", ["No seas cansón.", "Don't be annoying."]]],
   "listo|listo pues": [
@@ -228,25 +238,43 @@ const USES: Record<string, Use[]> = {
   ],
   "tengo afan|estoy de afan": [["I'm in a hurry", "Tienes prisa", n, "Con «be», no con «have». «Sin afán» es «no rush».", ["Tengo afán, te llamo después.", "I'm in a hurry. I'll call you later."]]],
   "tener afan|de afan|con afan": [["in a hurry", "Con prisa", n, "Con «be»: «she's in a hurry», no «she has hurry».", ["Siempre anda de afán.", "She's always in a hurry."]]],
-  "me hace falta|me haces falta|te hace falta|hacer falta": [
+  "me hace falta|me haces falta": [
     ["I miss", "Extrañas a alguien o algo", n, "Al revés que en español: primero tú y después lo que extrañas.", ["Me haces mucha falta.", "I miss you so much."]],
     ["I need", "Necesitas algo", n, "Primero tú y después lo que necesitas.", ["Me hace falta dormir más.", "I need to get more sleep."]],
     ["I'm missing", "Falta algo para completar", n, "No es extrañar: algo no está.", ["Me hace falta un zapato.", "I'm missing a shoe."]],
+  ],
+  "hacer falta": [
+    ["need", "Alguien necesita algo", n, "Primero quién y después lo que necesita.", ["Nos hace falta plata.", "We need money."]],
+    ["miss", "Extraña a alguien o algo", n, "Primero quién extraña y después a quién.", ["¿Te hace falta tu casa?", "Do you miss home?"]],
+    ["be missing", "Algo no está completo", n, "No es extrañar: algo no está.", ["Le hace falta un botón.", "It's missing a button."]],
   ],
   "no hace falta": [
     ["you don't have to", "Le dices que no es necesario", n, "Detrás va la acción, sin más: «you don't have to come».", ["No hace falta que me lleves.", "You don't have to drive me."]],
     ["there's no need", "No es necesario", n, "Con «to» delante de la acción.", ["No hace falta gritar.", "There's no need to shout."]],
   ],
-  "me da miedo|dar miedo": [
+  "dar miedo": [
+    ["be scared of", "Alguien se asusta con algo", n, "Detrás va la cosa, o la acción terminada en «-ing».", ["Le da miedo volar.", "She's scared of flying."]],
+    ["scare", "Algo asusta a alguien", n, "Lo que asusta va primero.", ["¿Te da miedo esa película?", "Does that movie scare you?"]],
+  ],
+  "me da miedo": [
     ["I'm scared of", "Dices qué te asusta", n, "Detrás va la cosa, o la acción terminada en «-ing».", ["Me da miedo la oscuridad.", "I'm scared of the dark."]],
     ["it scares me", "Algo te asusta", n, "Cambia «it» por lo que te asusta.", ["Esa película me da miedo.", "That movie scares me."]],
   ],
-  "me da rabia|dar rabia": [["it makes me mad", "Algo te enoja", i, "«Mad» aquí es enojado, no loco.", ["Me da rabia que llegue tarde.", "It makes me mad when he's late."]]],
-  "me cae bien|me caes bien|caer bien": [
+  "dar rabia": [["make mad", "Algo enoja a alguien", i, "La persona va en medio: «it makes him mad».", ["Le da rabia perder.", "Losing makes him mad."]]],
+  "me da rabia": [["it makes me mad", "Algo te enoja", i, "«Mad» aquí es enojado, no loco.", ["Me da rabia que llegue tarde.", "It makes me mad when he's late."]]],
+  "caer bien": [
+    ["like", "Una persona le parece agradable a otra", n, "Primero a quién le cae bien y después quién. No suena a amor.", ["¿Te cae bien mi hermana?", "Do you like my sister?"]],
+    ["get along with", "Se entienden bien", n, "Cuando el gusto es de los dos lados.", ["Le cae bien todo el mundo.", "She gets along with everyone."]],
+  ],
+  "caer mal": [
+    ["don't like", "Una persona le parece antipática a otra", n, "Con «he» o «she», «doesn't». Más fuerte: «can't stand».", ["¿Te cae mal mi jefe?", "You don't like my boss?"]],
+    ["not agree with", "Una comida sienta mal", n, "Primero va la comida.", ["La leche le cae mal.", "Milk doesn't agree with him."]],
+  ],
+  "me cae bien|me caes bien": [
     ["I like", "Una persona te parece agradable", n, "Detrás va la persona. No suena a amor.", ["Tu hermana me cae bien.", "I like your sister."]],
     ["get along with", "Se entienden bien", n, "Cuando el gusto es de los dos lados.", ["Me la llevo bien con mi suegra.", "I get along with my mother-in-law."]],
   ],
-  "me cae mal|me caes mal|caer mal": [
+  "me cae mal|me caes mal": [
     ["I don't like", "Una persona te parece antipática", n, "Detrás va la persona. Más fuerte: «I can't stand him».", ["Tu jefe me cae mal.", "I don't like your boss."]],
     ["doesn't agree with me", "Una comida te sienta mal", n, "Primero va la comida.", ["La leche me cae mal.", "Milk doesn't agree with me."]],
   ],
@@ -282,6 +310,11 @@ const USES: Record<string, Use[]> = {
     ["dad", "«Papá», sin la tilde", n, "Los niños pequeños dicen «daddy».", ["Mi papá trabaja lejos.", "My dad works far away."]],
     ["pope", "El de Roma", n, "Con su nombre va en mayúscula: «Pope Francis».", ["El papa vino a Colombia.", "The pope came to Colombia."]],
   ],
+  "mama": [
+    ["mom", "«Mamá», sin la tilde", n, "Los niños pequeños dicen «mommy».", ["Mi mamá trabaja lejos.", "My mom works far away."]],
+    ["breast", "El seno, en medicina", n, "Lo que dice un médico.", ["Cáncer de mama.", "Breast cancer."]],
+  ],
+  "mamá": [["mom", "La madre de alguien", n, "Los niños pequeños dicen «mommy»; «mother» suena serio.", ["Mi mamá trabaja lejos.", "My mom works far away."]]],
   "papá": [["dad", "El padre de alguien", n, "Los niños pequeños dicen «daddy»; «father» suena serio.", ["Mi papá trabaja lejos.", "My dad works far away."]]],
   "carne": [
     ["meat", "La que se come, en general", n, "No lleva «a» ni «s».", ["No como carne.", "I don't eat meat."]],
@@ -293,10 +326,73 @@ const USES: Record<string, Use[]> = {
     ["bridge", "El que cruza un río", n, "No sirve para los días libres.", ["Cruzamos el puente a pie.", "We walked across the bridge."]],
     ["long weekend", "El de un lunes festivo", n, "En el Reino Unido, «bank holiday weekend».", ["¿Qué vas a hacer en el puente?", "What are you doing over the long weekend?"]],
   ],
+  "puente festivo": [["long weekend", "El de un lunes festivo", n, "En el Reino Unido, «bank holiday weekend».", ["Nos vamos de viaje este puente festivo.", "We're going on a trip this long weekend."]]],
   "arepa": [["arepa", "Se dice igual", n, "A quien no la conoce se le explica: «it's a corn cake».", ["¿Quieres una arepa con queso?", "Do you want an arepa with cheese?"]]],
+  "empanada|empanadas": [["empanada", "Se dice igual", n, "A quien no la conoce se le explica: «it's a fried turnover».", ["Una empanada con ají.", "An empanada with hot sauce."]]],
+  "aguardiente|guaro": [["aguardiente", "Se dice igual", n, "A quien no lo conoce se le explica: «an anise-flavored liquor». Una copita es «a shot».", ["¿Quieres un guaro?", "Do you want a shot of aguardiente?"]]],
+  "bocadillo": [
+    ["guava paste", "El dulce de guayaba", n, "A quien no lo conoce se le explica: «it's a guava candy».", ["Queso con bocadillo.", "Cheese with guava paste."]],
+    ["sandwich", "El de pan, en España", n, "Lo que aquí es un sánduche.", ["Un bocadillo de jamón.", "A ham sandwich."]],
+  ],
+  "mecato": [["snacks", "Papas, dulces y cosas así", n, "Uno solo es «a snack». «Junk food» es comida chatarra.", ["Compremos mecato para el viaje.", "Let's buy some snacks for the trip."]]],
+  "platano|platanos": [
+    ["plantain", "El de los patacones", n, "El que se cocina, verde o maduro.", ["Carne con arroz y plátano.", "Meat with rice and plantain."]],
+    ["banana", "El que se come crudo", n, "En Colombia, el «banano».", ["Se comió un plátano de postre.", "She had a banana for dessert."]],
+  ],
+  "provecho|buen provecho": [["enjoy your meal", "A quien está comiendo", n, "Se oye en restaurantes; en la casa casi nadie lo dice.", ["¡Buen provecho!", "Enjoy your meal!"]]],
+  "saco": [
+    ["sweater", "El de lana, para el frío", n, "Con botones adelante es «cardigan»; con capucha, «hoodie».", ["Ponte un saco, está haciendo frío.", "Put on a sweater, it's cold out."]],
+    ["jacket", "El de un traje", n, "También «blazer».", ["Se quitó el saco y la corbata.", "He took off his jacket and tie."]],
+    ["sack", "La bolsa grande, el costal", n, "La del mercado es «bag».", ["Un saco de papas.", "A sack of potatoes."]],
+  ],
+  "sacó": [], // «saco», sin tilde, es la ropa
+  "pelado|pelada": [
+    ["kid", "Un niño o alguien joven", i, "En plural, «the kids».", ["Los pelados están jugando afuera.", "The kids are playing outside."]],
+    ["broke", "Sin un peso", i, "Con «be»: «I'm broke».", ["Estoy pelado hasta la quincena.", "I'm broke until payday."]],
+  ],
+  "quincena": [
+    ["payday", "El día que pagan", n, "En inglés no importa cada cuánto pagan.", ["Te pago en la quincena.", "I'll pay you back on payday."]],
+    ["paycheck", "La plata que te pagan", n, "La de cada dos semanas o la del mes.", ["Me gasté la quincena.", "I spent my whole paycheck."]],
+    ["two weeks", "Quince días", n, "Nadie cuenta «fifteen days».", ["Vuelvo en una quincena.", "I'll be back in two weeks."]],
+  ],
+  "recibo": [
+    ["bill", "El de la luz o el agua", n, "Lo que hay que pagar.", ["Llegó el recibo de la luz.", "The electric bill came."]],
+    ["receipt", "El que te dan al pagar", n, "La «p» no suena.", ["¿Me da el recibo?", "Can I have the receipt?"]],
+  ],
+  "domicilio|domicilios": [
+    ["delivery", "Te lo llevan a la casa", n, "Pedirlo es «order delivery» u «order in».", ["Pidamos un domicilio.", "Let's order delivery."]],
+    ["address", "Dónde vives, en un formulario", n, "En una conversación basta con «where do you live?».", ["Escriba su domicilio.", "Write down your address."]],
+  ],
+  "chuspa": [["plastic bag", "La bolsa del mercado", n, "Basta con «bag».", ["¿Me regala una chuspa?", "Can I have a plastic bag?"]]],
+  "gomelo|gomela": [
+    ["preppy", "Cómo se viste o habla", n, "De alguien con plata que lo hace notar.", ["Tiene un acento muy gomelo.", "He has a really preppy accent."]],
+    ["rich kid", "La persona", i, "Casi siempre es una crítica.", ["Es un gomelo.", "He's a rich kid."]],
+  ],
+  "friolento|friolenta": [["always cold", "A quien le da frío por todo", n, "No hay una sola palabra. También «I get cold easily».", ["Soy muy friolenta.", "I'm always cold."]]],
+  "embolatado|embolatada": [
+    ["missing", "Algo que no aparece", n, "Con «be» o «go».", ["Las llaves están embolatadas.", "My keys are missing."]],
+    ["tied up", "Con muchas cosas que hacer", i, "Con «be»: «I'm tied up at work».", ["Ando embolatada en el trabajo.", "I'm tied up at work."]],
+  ],
+  "mamado|mamada|estar mamado": [
+    ["exhausted", "Muy cansado", n, "Más fuerte que «tired».", ["Llegué mamado del trabajo.", "I came home from work exhausted."]],
+    ["fed up", "Harto de algo", i, "Con «with» dices de qué.", ["Estoy mamada de este trancón.", "I'm fed up with this traffic."]],
+  ],
+  "viejita|viejitas": [["little old lady", "Una señora mayor, con cariño", n, "«Old woman» puede sonar feo.", ["Una viejita me ayudó.", "A little old lady helped me."]]],
+  "viejito|viejitos": [
+    ["little old man", "Un señor mayor, con cariño", n, "«Old man» puede sonar feo.", ["Un viejito vende flores ahí.", "A little old man sells flowers there."]],
+    ["old man", "Tu papá, con cariño", i, "Con «my» delante.", ["Mi viejito cumple años hoy.", "It's my old man's birthday today."]],
+  ],
+  "hermano": [
+    ["brother", "El hijo de tus papás", n, "El mayor es «older brother», y el menor, «little brother».", ["Tengo un hermano.", "I have one brother."]],
+    ["man", "Le hablas a un amigo", i, "También «bro».", ["¿Qué más, hermano?", "How's it going, man?"]],
+  ],
   "marica|marico": [
     ["dude", "Le hablas a un amigo", j, "Nunca lo traduzcas por el insulto: en inglés es de los más ofensivos.", ["¡Marica, ganamos!", "Dude, we won!"]],
     ["man", "Te quejas o te sorprendes", i, "Con «oh» delante, a cualquiera.", ["¡Ay, marica, se me olvidó!", "Oh man, I forgot!"]],
+  ],
+  "huevon|huevona|guevon|guevona": [
+    ["dude", "Le hablas a un amigo", j, "Solo con confianza. En español es grosero; en inglés, no.", ["¡Huevón, ganamos!", "Dude, we won!"]],
+    ["dumbass", "Un insulto", "vulgar", "Más suave, «idiot».", ["No sea huevón.", "Don't be a dumbass."]],
   ],
   "chimba|que chimba|una chimba": [["awesome", "Algo te encantó", j, "«Chimbo», en cambio, es falso o malo: «fake», «lousy».", ["¡Qué chimba de concierto!", "What an awesome concert!"]]],
   "chimbo": [
@@ -324,16 +420,174 @@ const USES: Record<string, Use[]> = {
     ["good evening", "Saludas al llegar", n, "«Good night» no sirve para saludar.", ["Buenas noches, bienvenidos.", "Good evening, and welcome."]],
     ["good night", "Te despides o te vas a dormir", n, "Lo último que se dice en la noche.", ["Buenas noches, que descanses.", "Good night, sleep well."]],
   ],
+  "esta bien": [
+    ["okay", "Aceptas algo", i, "También «all right» o «sounds good».", ["¿Nos vemos el lunes? Está bien.", "See you Monday? Okay."]],
+    ["it's okay", "No pasa nada", n, "Cuando alguien se disculpa.", ["Perdón. Está bien, no importa.", "I'm sorry. It's okay, don't worry about it."]],
+    ["he's fine", "Alguien no tiene nada malo", n, "Cambia «he» por la persona: «she's fine».", ["¿Y tu papá? Está bien.", "How's your dad? He's fine."]],
+    ["that's right", "Es correcto", n, "De una respuesta o una cuenta.", ["¿Así? Sí, así está bien.", "Like this? Yes, that's right."]],
+  ],
+  "¿está bien?": [
+    ["is that okay?", "Pides permiso o preguntas si sirve", n, "También «is that all right?».", ["Llego a las ocho, ¿está bien?", "I'll get there at eight. Is that okay?"]],
+    ["is he okay?", "Preguntas por alguien", n, "Cambia «he» por la persona: «is she okay?».", ["¿Y el niño? ¿Está bien?", "What about the boy? Is he okay?"]],
+  ],
   "feliz navidad": [["Merry Christmas", "Saludas en Navidad", n, "En el Reino Unido se oye también «Happy Christmas».", ["¡Feliz Navidad para todos!", "Merry Christmas, everyone!"]]],
   "estoy de acuerdo": [["I agree", "Piensas lo mismo", n, "Sin «am»: no se dice «I'm agree». La persona va con «with».", ["Estoy de acuerdo contigo.", "I agree with you."]]],
   "me equivoque": [
     ["I was wrong", "Creías algo que no era", n, "Habla de lo que pensabas o dijiste.", ["Me equivoqué contigo.", "I was wrong about you."]],
     ["I made a mistake", "Hiciste algo mal", n, "Los errores se dicen con «make», no con «do».", ["Perdón, me equivoqué.", "Sorry, I made a mistake."]],
   ],
+  "nos equivocamos": [
+    ["we were wrong", "Creían algo que no era", n, "Habla de lo que pensaban o dijeron.", ["Nos equivocamos contigo.", "We were wrong about you."]],
+    ["we made a mistake", "Hicieron algo mal", n, "Los errores se dicen con «make», no con «do».", ["Perdón, nos equivocamos.", "Sorry, we made a mistake."]],
+  ],
   "que bueno": [
     ["that's great", "Te alegra una noticia", n, "Va sola, como respuesta. También «that's awesome».", ["¿Te dieron el trabajo? ¡Qué bueno!", "You got the job? That's great!"]],
     ["I'm glad", "Te alegra que algo haya pasado", n, "Detrás va lo que pasó.", ["¡Qué bueno que viniste!", "I'm glad you came!"]],
   ],
+  "ya": [
+    ["already", "Algo pasó antes de ahora", n, "Con el verbo en pasado, antes de él o al final.", ["Ya comí.", "I already ate."]],
+    ["now", "En este momento, sin esperar", n, "Con más urgencia, «right now».", ["¡Ven ya!", "Come here now!"]],
+    ["yet", "En preguntas, si algo ya pasó", n, "Va al final.", ["¿Ya llegaste?", "Are you here yet?"]],
+    ["anymore", "Con «no»: algo dejó de ser así", n, "Va al final, y el verbo lleva «not».", ["Ya no vive aquí.", "He doesn't live here anymore."]],
+  ],
+  "ya vengo|ya vuelvo|ahora vengo": [["I'll be right back", "Te vas por un momento", n, "Por chat, «brb».", ["Ya vengo, voy al baño.", "I'll be right back, I'm going to the bathroom."]]],
+  "ya voy": [["I'm coming", "Vas hacia quien te llama", n, "No «I'm going»: para quien te espera, tú vienes.", ["¡Ya voy, un momento!", "I'm coming, just a second!"]]],
+  "demorarse|demorar": [
+    ["take long", "Tardas mucho", n, "Casi siempre en preguntas o con «not».", ["¿Te demoras?", "Will you take long?"]],
+    ["take", "Cuánto tiempo necesita algo", n, "Se dice «it takes», aunque hables de ti.", ["Me demoro una hora en llegar.", "It takes me an hour to get there."]],
+    ["be late", "Llegas después de la hora", n, "Si vas en camino, «I'm running late».", ["Perdón, me demoré.", "Sorry I'm late."]],
+  ],
+  "no te demores|no se demore": [["don't take long", "Le pides que sea rápido", n, "También «don't be long».", ["No te demores, ya casi salimos.", "Don't take long, we're about to leave."]]],
+  "toca|me toca|te toca|le toca|nos toca": [
+    ["have to", "Es obligación", n, "Primero quién: «I have to», «we have to».", ["Me toca trabajar mañana.", "I have to work tomorrow."], ["Toca madrugar.", "We have to get up early."]],
+    ["it's my turn", "Sigues tú", n, "Cambia «my» por la persona: «your turn», «her turn».", ["Ahora me toca a mí.", "Now it's my turn."]],
+  ],
+  "me falta|me faltan": [
+    ["I still need", "Te queda algo por hacer o conseguir", n, "Detrás va la cosa, o la acción con «to».", ["Me falta hacer la maleta.", "I still need to pack."]],
+    ["I'm missing", "Algo no está completo", n, "No es extrañar.", ["Me falta una media.", "I'm missing a sock."]],
+  ],
+  "me gusta|me gustan": [
+    ["I like", "Algo te parece bueno", n, "Al revés que en español: primero tú y después lo que te gusta.", ["Me gusta el café.", "I like coffee."], ["Me gusta bailar.", "I like dancing."]],
+    ["I like it", "Hablas de algo que ya se nombró", n, "Sin «it», la frase queda coja.", ["¿Qué tal la camisa? Me gusta.", "How's the shirt? I like it."]],
+  ],
+  "ganas": [
+    ["feel like", "Quieres hacer algo", n, "Detrás va la acción terminada en «-ing».", ["Tengo ganas de bailar.", "I feel like dancing."]],
+    ["can't wait", "Lo deseas mucho", n, "Con «to» delante de la acción.", ["Tengo muchas ganas de verte.", "I can't wait to see you."]],
+  ],
+  "hambre": [
+    ["hungry", "Así estás tú", n, "Con «be»: «I'm hungry», nunca «I have hungry».", ["Tengo hambre.", "I'm hungry."]],
+    ["hunger", "El hambre en sí", n, "La de quien no tiene qué comer.", ["El hambre en el mundo.", "World hunger."]],
+  ],
+  "sed": [
+    ["thirsty", "Así estás tú", n, "Con «be»: «I'm thirsty», nunca «I have thirsty».", ["Tengo sed.", "I'm thirsty."]],
+    ["thirst", "La sed en sí", n, "Se oye poco.", ["El agua quita la sed.", "Water quenches your thirst."]],
+  ],
+  "calor": [
+    ["hot", "Cómo estás o cómo está el clima", n, "Con «be»: «I'm hot», «it's hot»; nunca «I have heat».", ["Tengo calor.", "I'm hot."], ["Hace calor.", "It's hot."]],
+    ["heat", "El calor en sí", n, "El del sol o el de un horno.", ["No aguanto este calor.", "I can't stand this heat."]],
+  ],
+  "que hambre": [
+    ["I'm starving", "Tienes mucha hambre", i, "Exagera, como «me muero de hambre».", ["¡Qué hambre! ¿Comemos algo?", "I'm starving! Should we get something to eat?"]],
+    ["I'm so hungry", "Más tranquilo", n, "Con «be», no con «have».", ["¡Qué hambre tengo!", "I'm so hungry!"]],
+  ],
+  "que sueño": [["I'm so sleepy", "Tienes ganas de dormir", n, "«What a dream» habla de lo que soñaste.", ["¡Qué sueño! Me voy a dormir.", "I'm so sleepy! I'm going to bed."]]],
+  "que frio": [["it's freezing", "Hace mucho frío", i, "Del clima. De ti, «I'm freezing».", ["¡Qué frío! Cierra la ventana.", "It's freezing! Close the window."]]],
+  "que calor": [["it's so hot", "Hace mucho calor", n, "Del clima. De ti, «I'm boiling».", ["¡Qué calor! Abre la ventana.", "It's so hot! Open the window."]]],
+  "que susto": [
+    ["you scared me", "Alguien te asustó", n, "Se le dice a quien apareció de repente.", ["¡Qué susto! No te vi entrar.", "You scared me! I didn't see you come in."]],
+    ["that was scary", "Pasó algo que asusta", n, "Cuando ya pasó.", ["¡Qué susto! Casi nos estrellamos.", "That was scary! We almost crashed."]],
+  ],
+  "que asco": [
+    ["gross", "Algo te da asco", i, "Solo, como exclamación: «eww, gross!».", ["¡Qué asco! Hay un pelo en la sopa.", "Gross! There's a hair in my soup."]],
+    ["that's disgusting", "Más fuerte", n, "También de lo que alguien hizo.", ["¿Se lo comió del piso? ¡Qué asco!", "He ate it off the floor? That's disgusting!"]],
+  ],
+  "que lindo|que linda|que bonito|que bonita": [
+    ["how cute", "De un bebé, una mascota o algo tierno", i, "También «so cute!».", ["¡Ay, qué lindo! ¿Cómo se llama?", "Aw, how cute! What's its name?"]],
+    ["that's beautiful", "De un paisaje, una canción o un gesto", n, "De ropa, «that's so pretty».", ["¡Qué bonito! ¿Dónde es?", "That's beautiful! Where is it?"]],
+    ["how sweet", "Alguien tuvo un detalle contigo", n, "Por un regalo o un favor.", ["¿Me trajiste flores? ¡Qué lindo!", "You brought me flowers? How sweet!"]],
+  ],
+  "que chistoso|que chistosa|que gracioso|que risa": [["that's so funny", "Algo te da risa", n, "Con tono seco, es burla.", ["¿Eso te dijo? ¡Qué chistoso!", "He said that to you? That's so funny!"]]],
+  "que va": [["no way", "Dices que no, con seguridad", i, "También «not at all».", ["¿Estás bravo? ¡Qué va!", "Are you mad? No way!"]]],
+  "que descanses|que descanse|que descansen": [
+    ["sleep well", "Te despides en la noche", n, "También «good night», sola.", ["Buenas noches, que descanses.", "Good night, sleep well."]],
+    ["get some rest", "Alguien está cansado", n, "Sirve a cualquier hora.", ["Te ves cansada. Que descanses.", "You look tired. Get some rest."]],
+  ],
+  "ni modo": [
+    ["oh well", "Aceptas algo que no tiene arreglo", i, "Sola o al empezar.", ["Ni modo, será otro día.", "Oh well, maybe another day."]],
+    ["too bad", "No salió como querías", i, "Según el tono, puede sonar frío.", ["Ya cerraron, ni modo.", "They're closed. Too bad."]],
+  ],
+  "tranquilo|tranquila": [
+    ["don't worry", "Calmas a alguien", n, "También «it's okay».", ["Tranquila, todo va a salir bien.", "Don't worry, everything's going to be fine."]],
+    ["no worries", "Respondes a una disculpa", i, "Igual que «no problem».", ["Perdón por la demora. Tranquilo.", "Sorry I'm late. No worries."]],
+    ["calm", "Alguien sereno", n, "Con «be» o «stay».", ["Es una persona muy tranquila.", "She's a very calm person."]],
+    ["quiet", "Un lugar sin ruido", n, "De un barrio o una calle.", ["Es un barrio tranquilo.", "It's a quiet neighborhood."]],
+  ],
+  "salud": [
+    ["cheers", "Al brindar", n, "Se dice chocando los vasos.", ["¡Salud por los novios!", "Cheers to the happy couple!"]],
+    ["bless you", "Alguien estornudó", n, "Nadie dice «health».", ["¡Salud! ¿Tienes gripa?", "Bless you! Do you have a cold?"]],
+    ["health", "Cómo está tu cuerpo", n, "No lleva «the»: «health is important».", ["Cuida tu salud.", "Take care of your health."]],
+  ],
+  "muchas gracias": [
+    ["thank you so much", "Agradeces de corazón", n, "«Thank you very much» suena más serio.", ["¡Muchas gracias por todo!", "Thank you so much for everything!"]],
+    ["thanks a lot", "Con confianza", i, "Con tono seco, es sarcasmo.", ["Muchas gracias, parce.", "Thanks a lot, man."]],
+  ],
+  "se me olvido|se me olvidaron": [["I forgot", "No te acordaste", n, "Primero tú: la cosa no se olvida sola.", ["Se me olvidó tu cumpleaños.", "I forgot your birthday."]]],
+  "me da igual|me da lo mismo": [
+    ["I don't care", "Cualquier opción te sirve", n, "Según el tono suena seco; más amable, «either way is fine».", ["¿Pizza o pollo? Me da igual.", "Pizza or chicken? I don't care."]],
+    ["it doesn't matter to me", "No te afecta", n, "Más suave.", ["Me da lo mismo si viene o no.", "It doesn't matter to me if he comes or not."]],
+  ],
+  "hace rato|hace un rato": [
+    ["a while ago", "Pasó antes, hoy mismo", n, "Al final, con el verbo en pasado.", ["Se fue hace rato.", "She left a while ago."]],
+    ["for a while", "Empezó antes y sigue", n, "Con «have».", ["Te espero hace rato.", "I've been waiting for you for a while."]],
+  ],
+  "dentro de poco|en un rato|en un ratico": [["in a little while", "Falta poco", n, "Más corto, «soon».", ["Llego en un rato.", "I'll be there in a little while."]]],
+  "entre semana": [["on weekdays", "De lunes a viernes", n, "También «during the week».", ["Entre semana no salgo.", "I don't go out on weekdays."]]],
+  "hace mucho tiempo|hace mucho": [
+    ["a long time ago", "Pasó en otra época", n, "Al final, con el verbo en pasado.", ["Vivió aquí hace mucho tiempo.", "She lived here a long time ago."]],
+    ["for a long time", "Empezó antes y sigue", n, "Con «have».", ["Lo conozco hace mucho.", "I've known him for a long time."]],
+  ],
+  "dejar de|deja de|deje de": [
+    ["stop", "No haces más algo", n, "Detrás va la acción terminada en «-ing».", ["Deja de molestar.", "Stop bothering me."]],
+    ["quit", "Abandonas una costumbre", n, "De un vicio.", ["Dejó de fumar.", "He quit smoking."]],
+  ],
+  "me queda grande": [
+    ["it's too big on me", "La ropa te sobra", n, "Si te aprieta, «too small».", ["La camisa me queda grande.", "The shirt? It's too big on me."]],
+    ["it's too much for me", "No eres capaz con algo", n, "De un trabajo o una materia.", ["Este trabajo me queda grande.", "This job? It's too much for me."]],
+  ],
+  "largo de aqui|largate|larguese": [["get out of here", "Echas a alguien", i, "Entre amigos también es «no te creo».", ["¡Largo de aquí!", "Get out of here!"]]],
+  "me echaron": [
+    ["I got fired", "Perdiste el trabajo", n, "Si fue por recorte, «I got laid off».", ["Me echaron del trabajo.", "I got fired."]],
+    ["they kicked me out", "Te sacaron de un lugar", i, "De un bar, una clase o la casa.", ["Me echaron de la fiesta.", "They kicked me out of the party."]],
+  ],
+  "lo echaron|la echaron": [
+    ["he got fired", "Perdió el trabajo", n, "De una mujer, «she got fired».", ["Lo echaron del trabajo.", "He got fired."]],
+    ["they kicked him out", "Lo sacaron de un lugar", i, "De una mujer, «they kicked her out».", ["Lo echaron de la fiesta.", "They kicked him out of the party."]],
+  ],
+  "me colabora|me colaboras|colaboreme|colaborame": [["can you help me", "Pides ayuda o que te atiendan", n, "«Collaborate» es trabajar juntos en algo.", ["¿Me colabora con esta maleta?", "Can you help me with this suitcase?"]]],
+  "estar de malas|de malas": [
+    ["unlucky", "Todo te sale mal", n, "Con «be»: «I'm so unlucky».", ["Hoy estoy de malas.", "I'm so unlucky today."]],
+    ["tough luck", "Le dices que se aguante", i, "Suena duro.", ["¿Perdiste? De malas.", "You lost? Tough luck."]],
+  ],
+  "tengo la culpa|tener la culpa|es mi culpa": [["it's my fault", "Fuiste tú", n, "Cambia «my» por la persona: «it's his fault».", ["Yo tengo la culpa.", "It's my fault."]]],
+  "echar un ojo|echarle un ojo": [
+    ["keep an eye on", "Cuidas algo un momento", n, "Detrás va la cosa o la persona.", ["¿Le echas un ojo a mi maleta?", "Can you keep an eye on my bag?"]],
+    ["take a look", "Miras algo rápido", n, "Con «at» dices qué.", ["Échale un ojo a esto.", "Take a look at this."]],
+  ],
+  "trasnochar|trasnocharse": [["stay up late", "Te acuestas muy tarde", n, "Sin dormir nada, «stay up all night».", ["Anoche trasnoché viendo series.", "I stayed up late watching shows last night."]]],
+  "sacar la basura": [["take out the trash", "La llevas afuera", n, "En el Reino Unido, «take out the rubbish».", ["Te toca sacar la basura.", "It's your turn to take out the trash."]]],
+  "lavar la loza|lavar los platos": [["do the dishes", "Lavas los platos", n, "También «wash the dishes».", ["¿Quién va a lavar la loza?", "Who's going to do the dishes?"]]],
+  "hacer mercado|mercar": [["go grocery shopping", "Compras la comida de la casa", n, "«Go shopping», sin más, suena a ropa.", ["Los sábados hacemos mercado.", "We go grocery shopping on Saturdays."]]],
+  "hacer fila|hacer cola": [["wait in line", "Esperas tu turno", n, "En el Reino Unido, «queue».", ["Toca hacer fila.", "We have to wait in line."]]],
+  "tomar una foto|tomar fotos|tomarse una foto|sacar una foto": [["take a picture", "Con la cámara o el celular", n, "También «take a photo».", ["¿Nos tomas una foto?", "Can you take a picture of us?"]]],
+  "crema dental": [["toothpaste", "Para los dientes", n, "La caja trae «a tube of toothpaste».", ["Se acabó la crema dental.", "We're out of toothpaste."]]],
+  "incapacidad": [
+    ["sick leave", "Los días que te da el médico", n, "Con «on»: «I'm on sick leave».", ["Tengo tres días de incapacidad.", "I have three days of sick leave."]],
+    ["inability", "No poder hacer algo", "formal", "Con «to» detrás.", ["Su incapacidad para decir que no.", "Her inability to say no."]],
+  ],
+  "arrecho|arrecha": [["horny", "Con ganas de sexo", "vulgar", "Fuerte. En Santander también es alguien valiente: «badass».", ["Está arrecho.", "He's horny."]]],
+  "hoja de vida": [["resume", "Tus estudios y trabajos", n, "En el Reino Unido, «CV». La «e» del final sí suena.", ["Mandé mi hoja de vida.", "I sent my resume."]]],
+  "horas extras": [["overtime", "Trabajas más de tu horario", n, "Con «work», sin «a» ni «s».", ["Hoy hago horas extras.", "I'm working overtime today."]]],
+  "compañero de trabajo|compañera de trabajo": [["coworker", "Trabajan en el mismo lugar", n, "«Colleague» suena más serio.", ["Es mi compañera de trabajo.", "She's my coworker."]]],
   "acabo de llegar": [["I just got here", "Llegaste hace un momento", n, "«Just» hace de «acabo de». A tu casa, «I just got home».", ["Acabo de llegar, ¿dónde estás?", "I just got here. Where are you?"]]],
 };
 
@@ -344,9 +598,23 @@ const known = new Map(Object.entries(USES).flatMap(([names, uses]) => names.spli
 export const colombian = (text: string): Way[] =>
   (known.get(text.normalize("NFC").trim().toLowerCase()) ?? known.get(plain(text)) ?? []).map(([en, when_es, register, note_es, ...examples]) => ({ en, when_es, register, note_es, examples: examples.map(([es, en]) => ({ es, en })) }));
 
+/** Lo que diría cualquiera de primeras, donde las fuentes empiezan por lo raro («overcoat», «drinking glass») o ni lo traen («home»). */
+const USUAL = new Map([
+  // Cosas
+  "casa:house|home,cubiertos:silverware|cutlery,persiana:blinds,limpión:dish towel,sindicato:union,inodoro:toilet,departamento:department|apartment,vaso:glass,abrigo:coat,borrador:eraser|draft,bolígrafo:pen,gafas:glasses,cuadra:block,baño:bathroom|bath,sala:living room|room,nevera:fridge|refrigerator,balde:bucket,caneca:trash can,tapete:rug|carpet,tetero:baby bottle,mercado:market|groceries,buñuelo:cheese fritter,patacón:fried plantain,chicharrón:fried pork belly|pork rinds,mazorca:corn on the cob,guanábana:soursop,vacante:vacancy|opening,gaseosa:soda,buseta:minibus,cilantro:cilantro,mora:blackberry,champiñón:mushroom,gallina:hen|chicken,salchicha:sausage|hot dog,trapero:mop,dedo:finger,cabello:hair,cine:movie theater|movies,fútbol:soccer|football,película:movie|film,juego:game|play,hueco:hole|hollow,goma:rubber|rubber band,escritorio:desk,cartera:purse|wallet,paquete:package|pack,camioneta:SUV|pickup truck,pasta:pasta|toothpaste,milla:mile,dispositivo:device,truco:trick,compras:shopping|purchases,publicidad:advertising,concurso:contest|competition,demanda:lawsuit|demand,discusión:argument|discussion,letra:letter|lyrics|handwriting,grano:pimple|grain,alianza:alliance|wedding ring,desgracia:misfortune|tragedy,navidad:Christmas,estado:state,cuenta:bill|account,lástima:shame|pity,compromiso:commitment,casualidad:coincidence,recipiente:container,argumento:plot|argument,tópico:cliché|topic,asignatura:subject,introducción:introduction,teta:boob|breast",
+  // Gente, y cómo es
+  "muchacho:boy|guy,panamá:Panama|Panama hat,ecuador:Ecuador|equator,mayor:older|bigger,apenado:embarrassed|sad,portero:doorman|goalkeeper,salado:salty,apurado:in a hurry,inteligente:smart|intelligent,ordinario:vulgar|ordinary,raro:weird|strange,bizarro:weird|brave,extraño:strange|weird,pesado:heavy|annoying,precioso:beautiful|gorgeous,sencillo:simple|easy,jodido:messed up|screwed,encerrado:locked up|stuck inside,harto:fed up|a lot,policial:police,mundial:World Cup|worldwide,chiviado:fake,compañero:classmate|coworker|partner,compañera:classmate|coworker|partner,extranjero:foreigner|foreign|abroad,imbécil:idiot,desgraciado:jerk|unfortunate,señora:ma'am|lady,señoras:ladies,director:director|principal,fiscal:prosecutor,santo:saint|holy,celador:security guard|guard,árbitro:referee,hijueputa:son of a bitch,malparido:son of a bitch,tripulación:crew",
+  // Verbos y formas suyas
+  "casarse:get married|marry,bañarse:take a shower|take a bath,ducharse:take a shower,enojarse:get mad|get angry,aburrirse:get bored|be bored,peinarse:comb your hair,quitarse:take off,callarse:shut up|be quiet,despertarse:wake up,consentir:pamper|spoil|consent,introducir:insert|introduce,remover:remove|stir,asumir:assume|take on,deber:must|should|owe,poder:can,equivocarse:be wrong|make a mistake,acostumbrarse:get used to,ponerse:put on|get|become,prender:turn on|light,despedir:fire|say goodbye,desayunar:have breakfast,almorzar:have lunch,cenar:have dinner,subir:go up|raise|upload,anotar:write down|score,atender:help|take care of|answer,tomar:take|drink,encantar:love,perdonar:forgive|excuse,meter:put in|put|get into,quisiera:would like,quita:take off|remove,adoro:I adore|I love,juro:I swear,lamento:I'm sorry,vale:okay|be worth,dan:give",
+  // Las que van en todas las frases
+  "lo:it|him|you,por:for|by|because of,de:of|from,su:his|her|your|their|its,sus:his|her|your|their|its,un:a|an,una:a|an,esto:this,este:this,esta:this,ese:that,esa:that,estos:these,esos:those,esas:those,ella:she|her,ellos:they|them,ellas:they|them,cual:which,cuál:which|what,cuán:how,ningún:no|any,tú:you,ti:you,vosotros:you guys|you,pues:well|then|so,además:besides|also,actualmente:currently,últimamente:lately,seguramente:probably|surely,verdaderamente:truly|really,acerca:about,través:through,mío:mine|my",
+].join(",").split(",").map((x) => { const [es, en] = x.split(":"); return [es, en.split("|")] as const; }));
+export const usual = (word = ""): readonly string[] => USUAL.get(word) ?? [];
+
 /** Las que se sugieren al escribir, con sus tildes: en las listas de frecuencia casi no salen. */
 export const SAID_HERE = ("pena|me da pena|qué pena|qué más|quiubo|hacer el oso|qué oso|vaina|qué vaina|chévere|bacano|parce|guayabo|pilas|tinto|camello|berraco|juicioso|pereza|me da pereza|qué pereza|no tengo ganas|dar papaya|no des papaya|mamar gallo|tusa|trancón|sapo|qué embarrada|la embarré|mamera|qué mamera" +
-  "|me regalas|te provoca|rumba|rumbear|plata|parche|parchar|amañarse|de una|ahorita|de pronto|qué pecado|esfero|con gusto|a la orden|ponte las pilas|hacer una vaca|echar los perros|sacar la piedra|cansón|tengo afán|me hace falta|me da miedo|me da rabia|me cae bien|qué rico|hágale|medias|tenis|puente|sumercé|qué chimba|o sea|te quiero|que te vaya bien").split("|");
+  "|me regalas|te provoca|rumba|rumbear|plata|parche|parchar|amañarse|de una|ahorita|de pronto|qué pecado|esfero|con gusto|a la orden|ponte las pilas|hacer una vaca|echar los perros|sacar la piedra|cansón|tengo afán|me hace falta|me da miedo|me da rabia|me cae bien|qué rico|hágale|medias|tenis|puente|sumercé|qué chimba|o sea|te quiero|que te vaya bien" +
+  "|ya vengo|me toca|me colabora|se me olvidó|qué hambre|qué sueño|qué frío|qué susto|qué asco|que descanses|trasnochar|friolento|quincena|domicilio|hacer mercado|lavar la loza").split("|");
 
 /** Lo que la IA no sabía o entendía a la española: en «pena» no salía «embarrassed». Con las palabras sin tildes. */
 const HINTS: [RegExp, string][] = [

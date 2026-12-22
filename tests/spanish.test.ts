@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { bank, exact, exactKey, sayingsFor } from "../lib/sentence-bank.ts";
 import { seenAs, tatoeba, type Row } from "../lib/dictionary.ts";
 import { colombian, hintsFor } from "../lib/colombia.ts";
-import { lookupSpanish, optionsOf, readMeanings, readWays, spotted } from "../lib/spanish.ts";
+import { inflect, lookupSpanish, optionsOf, readMeanings, readWays, spotted } from "../lib/spanish.ts";
 
 registerHooks({ resolve: (s, c, next) => (s === "next/server" ? { url: "data:text/javascript,export const after = (f) => void f()", shortCircuit: true } : next(s.startsWith("@/") ? new URL(`../${s.slice(2)}.ts`, import.meta.url).href : s, c)) });
 const { GET } = await import("../app/api/es/route.ts");
@@ -16,7 +16,7 @@ beforeEach(() => {
   [english, spanish, bank.dir, tatoeba.quiet] = [{}, {}, "/no-existe", 0];
   globalThis.fetch = (async (input: string) => {
     const url = decodeURIComponent(String(input));
-    if (url.includes("FrequencyWords")) return new Response(url.includes("/en/") ? "good 900000\nlove 600000\nhand 300000\nred 100000\nhot 90000\nzygote 100" : "bueno 900000\npoder 700000\nir 600000\nfavor 300000\nquerer 200000\ntío 90000\nplanta 60000\ncanción 42000\nred 23000\nganar 30000\nganas 28000");
+    if (url.includes("FrequencyWords")) return new Response(url.includes("/en/") ? "good 900000\nlove 600000\nhand 300000\nred 100000\nhot 90000\nshoes 40000\nshoe 20000\nbroke 9000\nraised 8000\nglass 7000\ndrinking 6000\nzygote 100" : "bueno 900000\ncasa 850000\nser 800000\npoder 700000\nver 650000\nir 600000\nfavor 300000\nquerer 200000\ntío 90000\nplanta 60000\ncanción 42000\nred 23000\nganar 30000\nganas 28000\ncasar 9000");
     const r = url.includes("kaikki.org") ? (url.includes("eswiktionary") ? spanish : english)[url.split("/").at(-1)!.replace(".jsonl", "")] : undefined;
     return typeof r === "number" ? new Response("", { status: r }) : r ? new Response(r.map((x) => JSON.stringify(x)).join("\n")) : new Response("", { status: 404 });
   }) as typeof fetch;
@@ -110,10 +110,12 @@ test("«tía» es «aunt», no «uncle»: una forma con traducción propia no to
     malo: [{ pos: "adj", senses: [{ glosses: ["bad"] }] }], peor: [{ pos: "adj", senses: [form("comparative degree of malo: worse", "malo", ["comparative", "feminine", "masculine"], "worse")] }],
     nos: [{ pos: "pron", senses: [form("accusative of nosotros: us", "nosotros", ["accusative"], "us")] }, { pos: "noun", senses: [form("plural of no", "no", ["plural"])] }], no: [{ pos: "adv", senses: [{ glosses: ["not"] }] }],
     padres: plural("plural of padre (“parents”)", "padre", "parents"), padre: [{ pos: "noun", senses: [{ glosses: ["father"] }] }], abuelos: plural("plural of abuelo (“grandfather”)", "abuelo", "grandfather"), abuelo: [{ pos: "noun", senses: [{ glosses: ["grandfather"] }] }],
+    primer: [{ pos: "adj", senses: [{ glosses: ["apocopic form of primero (first)"], alt_of: [{ word: "primero", extra: "first" }], tags: ["alt-of", "apocopic"] }] }], algun: [{ pos: "det", senses: [{ glosses: ["apocopic form of bueno (“not any”)"], alt_of: [{ word: "bueno", extra: "not any" }], tags: ["alt-of", "apocopic"] }] }], bueno: [BUENO],
     cuarto: [{ pos: "noun", senses: [{ glosses: ["synonym of habitación (“bedroom”)"] }] }], mal: [{ pos: "adj", senses: [{ glosses: ["apocopic form of malo bad; evil"], alt_of: [{ word: "malo bad", extra: "evil" }], tags: ["alt-of", "apocopic"] }] }],
   };
   for (const [w, want] of [["tía", ["aunt"]], ["novia", ["girlfriend"]], ["peor", ["worse"]], ["nos", ["us"]], ["padres", ["parents"]], ["cuarto", ["bedroom"]], ["mal", ["bad", "evil"]]] as [string, string[]][]) { const d = await data(w); assert.deepEqual([en(d), d.lemma], [want, undefined], w); }
   assert.deepEqual([en(await data("novias")), (await data("novias")).lemma], [["girlfriend"], { word: "novia", relation: "plural" }]);
+  assert.deepEqual([en(await data("primer")), (await data("algun")).lemma?.word], [["first"], "bueno"]); // si lo suyo no dice cómo, lo de su base
   // «Grandfather» no es «abuelos»: que se vea de cuál es
   assert.deepEqual((await data("abuelos")).lemma, { word: "abuelo", relation: "plural" });
 });
@@ -202,4 +204,83 @@ test("lo escrito a mano también sale con otra forma de la palabra", async () =>
   assert.ok(hintsFor("hacer el oso").length === 1 && !hintsFor("cariñoso").length);
   // De la mano no puede salir nada a medias
   for (const w of ["listo", "tengo afán", "me hace falta", "medias", "o sea", "chimba", "a la orden", "pitillo"]) for (const x of colombian(w)) assert.ok(x.when_es && x.note_es && x.examples.every((e) => e.es && e.en), `${w}: ${x.en}`);
+});
+
+// ------------------------------------------------- En la forma que se buscó
+test("la opción va en el mismo tiempo y número que lo buscado", () => {
+  const heard = new Map("bring brings brought bringing walk walks walked walking stop stops stopped stopping try tries tried shoe shoes box boxes child children hair hairs feel feels felt take takes took".split(" ").map((w) => [w, 9]));
+  const as = (en: string, relation: string, tags = "third-person singular", kind = "verb", real: { es: string; en: string }[] = []) => inflect(en, { word: "x", relation, tags: tags.split(" "), kinds: [kind] }, real, heard);
+  for (const [en, relation, want] of [["bring", "pasado", "brought"], ["walk", "pasado", "walked"], ["stop", "pasado", "stopped"], ["try", "pasado", "tried"], ["be", "imperfecto", "was"], ["give up", "participio", "given up"], ["stop", "gerundio", "stopping"], ["lie", "gerundio", "lying"], ["be", "futuro", "will be"], ["like", "condicional", "would like"], ["can", "condicional", "could"], ["must", "pasado", "had to"], ["there be", "imperfecto", "there was"], ["I mean", "pasado", "I mean"], ["bring", "subjuntivo", "bring"]]) assert.equal(as(en, relation), want, `${en}, ${relation}`);
+  assert.deepEqual([as("be", "presente"), as("be", "presente", "first-person singular"), as("be", "presente", "third-person plural"), as("be", "pasado", "third-person plural")], ["is", "am", "are", "were"]);
+  // «Espera» es «waits», pero en las frases es «wait!»
+  assert.deepEqual([as("bring", "presente"), as("bring", "presente", undefined, undefined, [{ es: "Trae pan.", en: "He brings bread." }])], ["bring", "brings"]);
+  for (const [en, want] of [["shoe", "shoes"], ["box", "boxes"], ["child", "children"], ["hair", "hair"], ["advice", "advice"], ["piece of cake", "piece of cake"], ["zebu", "zebu"]]) assert.equal(as(en, "plural", "plural", "noun"), want);
+  assert.equal(as("red", "plural", "plural", "adj"), "red");
+});
+test("una forma se dice en su forma, y con «me», «lo» o un artículo también se encuentra", async () => {
+  const verb = (gloss: string, word: string, tags: string) => [{ pos: "verb", senses: [form(gloss, word, tags.split(" "))] }];
+  english = {
+    zapatos: [{ pos: "noun", senses: [form("plural of zapato", "zapato", ["plural"])] }], zapato: [{ pos: "noun", senses: [{ glosses: ["shoe"] }] }],
+    rompió: verb("third-person singular preterite indicative of romper", "romper", "third-person singular preterite"), romper: [{ pos: "verb", senses: [{ glosses: ["to break"] }] }],
+    olvídalo: verb("second-person singular imperative of olvidar combined with lo", "olvidar", "imperative accusative second-person singular"), olvidar: [{ pos: "verb", senses: [{ glosses: ["to forget"] }] }],
+    tráeme: verb("second-person singular imperative of traer combined with me", "traer", "imperative second-person singular"), traer: [{ pos: "verb", senses: [{ glosses: ["to bring"] }] }],
+    vete: [{ pos: "verb", senses: [form("imperative of ir combined with te", "ir", ["imperative"]), form("imperative of ver combined with te", "ver", ["imperative"])] }], ir: [{ pos: "verb", senses: [{ glosses: ["to go"] }] }], ver: [{ pos: "verb", senses: [{ glosses: ["to see"] }] }],
+    levanté: verb("first-person singular preterite indicative of levantar", "levantar", "first-person singular preterite"), levantar: [{ pos: "verb", senses: [{ glosses: ["to raise"] }, { glosses: ["to get up"], tags: ["pronominal"] }] }],
+    pinta: [{ pos: "noun", senses: [{ glosses: ["look"] }] }, { pos: "verb", senses: [form("x of pintar", "pintar", ["present", "third-person", "singular"])] }],
+  };
+  assert.deepEqual([en(await data("zapatos")), en(await data("rompió"))], [["shoes"], ["broke"]]);
+  assert.deepEqual([(await data("olvídalo")).lemma?.word, en(await data("olvídalo"))], ["olvidar", ["forget"]]); // «accusative» es el «lo», no la palabra
+  assert.deepEqual([en(await data("tráeme"))[0], (await data("vete")).lemma?.word], ["bring me", "ir"]);
+  const up = await data("me levanté");
+  assert.deepEqual([up.word, up.lemma, en(up)[0], en(await data("levanté"))[0]], ["me levanté", { word: "levantar", relation: "pasado" }, "got up", "raised"]);
+  assert.deepEqual(en(await data("la pinta")), ["look"]);
+  bank.dir = SHELVES; // así, sola, ya la tradujo alguien
+  assert.equal(en(await data("vete"))[0], "go away");
+});
+test("de primeras, lo que diría cualquiera, aunque la fuente no lo traiga; y sin lo que no aclara nada", async () => {
+  const ex = (es: string, en: string) => ({ text: es, translation: en });
+  english = {
+    vaso: [{ pos: "noun", senses: [{ glosses: ["drinking glass"] }] }], casa: [{ pos: "noun", senses: [{ glosses: ["house"] }] }],
+    // «Shirt» no aclara nada, y «bad at» solo se dice en El Salvador, aunque traiga ejemplo
+    luna: [{ pos: "noun", senses: [{ glosses: ["moon"], examples: [ex("La luna brilla.", "The moon is shining."), ex("Veo la luna.", "I see the moon.")] }, { glosses: ["shirt"] }, { glosses: ["bad at"], tags: ["El-Salvador"], examples: [ex("Es luna para cantar.", "He is bad at singing.")] }] }],
+  };
+  english.morral = [{ pos: "noun", senses: [{ glosses: ["shoe"] }, { glosses: ["zebuish"], topics: ["nautical"] }, { glosses: ["hand"], tags: ["slang"], raw_tags: ["Colombia"] }] }];
+  assert.deepEqual(en(await data("morral")), ["shoe"]); // ni lo que no se oye nunca, ni jerga sin un ejemplo
+  assert.deepEqual([en(await data("vaso")), en(await data("casa")), en(await data("luna"))], [["glass", "drinking glass"], ["house", "home"], ["moon"]]);
+  // «Casa» también es de «casar», pero ninguna frase la usa así
+  Object.assign(english, { casar: [{ pos: "verb", senses: [{ glosses: ["to marry"], examples: [ex("El cura casó a la pareja.", "The priest married the couple.")] }] }], casa: [...(english.casa as object[]), { pos: "verb", senses: [form("x of casar", "casar", ["present", "third-person", "singular"])] }] });
+  bank.dir = SHELVES;
+  assert.deepEqual(en(await data("casa")), ["house", "home"]);
+});
+test("de qué verbo es y de cuándo lo deciden las frases", async () => {
+  bank.dir = SHELVES;
+  const we = (word: string) => [{ pos: "verb", senses: [form(`first-person plural present/preterite indicative of ${word}`, word, ["first-person", "plural", "present", "preterite"])] }];
+  english = {
+    era: [{ pos: "noun", senses: [{ glosses: ["age"] }] }, { pos: "verb", senses: [form("x of ser", "ser", ["imperfect", "third-person", "singular"])] }], ser: [{ pos: "verb", senses: [{ glosses: ["to be"] }] }],
+    necesitamos: we("necesitar"), necesitar: [{ pos: "verb", senses: [{ glosses: ["to need"] }] }], ganamos: we("ganar"), ganar: [{ pos: "verb", senses: [{ glosses: ["to win"] }] }],
+  };
+  assert.equal(en(await data("era"))[0], "was"); // «age» casi nunca
+  assert.deepEqual([(await data("necesitamos")).lemma?.relation, (await data("ganamos")).lemma?.relation, en(await data("ganamos"))], ["presente", "pasado", ["won"]]);
+});
+test("países, ciudades y nombres", async () => {
+  english = { Inglaterra: [{ pos: "name", senses: [{ glosses: ["England (a constituent country of the United Kingdom)"] }] }], Juan: [{ pos: "name", senses: [{ glosses: ["a male given name, equivalent to English John or Sean"] }] }], "Estados Unidos": [{ pos: "name", senses: [{ glosses: ["United States (a country in North America)"] }] }] };
+  const england = await data("inglaterra");
+  assert.deepEqual([england.word, england.ways[0].en, england.ways[0].when_es], ["Inglaterra", "England", "Un país"]);
+  assert.deepEqual([en(await data("juan")), en(await data("estados unidos"))], [["John"], ["United States"]]);
+  bank.dir = SHELVES;
+  english = { París: [{ pos: "name", senses: [{ glosses: ["Paris (the capital and largest city of France)"] }] }], parís: [{ pos: "verb", senses: [form("x of parir", "parir", ["present"])] }], parir: [{ pos: "verb", senses: [{ glosses: ["to give birth"] }] }] };
+  assert.deepEqual(en(await data("parís")), ["Paris"]);
+});
+test("ni la ortografía británica ni la etiqueta de la palabra española confunden", () => {
+  const only = (g: string) => optionsOf(g).map((o) => o.en);
+  for (const [g, want] of [["colour, neighbour", ["color", "neighbor"]], ["tyre", ["tire"]], ["hour, flour", ["hour", "flour"]], ["see you later!", ["see you later"]], ["see parienta", []], ["hey! listen!", ["hey", "listen"]], ["female cousin", ["cousin"]], ["cliché", ["cliché"]], ["masculine singular definite article", []], ["to ask for something", ["ask for"]], ["to know how to do something", ["know how to"]], ["something", ["something"]]] as [string, string[]][]) assert.deepEqual(only(g), want, g);
+  // «Pola» es informal, pero «beer» no; «hot», de «estar bueno», sí. Con la segunda acepción se ve
+  const label = (en: string, raw = "", more: object[] = []) => readWays([{ pos: "noun", senses: [...more, { glosses: [en], tags: ["colloquial"], raw_glosses: [`${raw}${en}`] }] } as Row], "x", [], new Map([["beer", 60], ["hair", 140], ["hot", 170], ["you", 9000]])).find((w) => w.en === en)!.register, good = [{ glosses: ["good"] }];
+  assert.deepEqual([label("beer"), label("hot", "", good), label("hair", "(colloquially chiefly Latin America) ", good), label("you", "", good)], ["neutro", "informal", "neutro", "neutro"]);
+});
+test("lo escrito a mano habla de quien toca", async () => {
+  english = { da: [{ pos: "verb", senses: [form("x of dar", "dar", ["present", "third-person", "singular"])] }] };
+  assert.deepEqual([(await data("me da pena")).ways[0].en, (await data("le da pena")).ways[0].en, (await data("le da miedo")).ways[0].en], ["I'm embarrassed", "be embarrassed", "be scared of"]);
+  assert.deepEqual([en(await data("mama")).slice(0, 2), en(await data("mamá"))], [["mom", "breast"], ["mom"]]);
+  assert.deepEqual([colombian("¿está bien?")[0].en, colombian("está bien")[0].en, colombian("qué pereza")[0].en], ["is that okay?", "okay", "what a drag"]);
 });

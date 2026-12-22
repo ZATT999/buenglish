@@ -7,6 +7,7 @@
   --r: 1.875rem;
   --s: 1rem; --m: 1.1875rem; --l: 2rem; --xl: 6.5rem;
   --column: 41rem; --axis: 14rem; --bar: 4.5rem;
+  --top: max(36dvh, 11.5rem); /* dónde queda la caja en la portada; con el celular acostado, el nombre tiene que caber encima */
 }
 @media (max-width: 44rem) {
   :root { --r: 1.75rem; --s: .9375rem; --m: 1.125rem; --l: 1.625rem; --xl: 5rem; --axis: 8.5rem; --bar: 4rem; }
@@ -24,7 +25,7 @@ button:disabled { cursor: default; opacity: .45; }
 html { background: var(--black); -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--bar) + var(--r)); }
 html, body { overflow-x: clip; }
 body {
-  color: var(--en); font: 400 var(--m) / var(--r) var(--font), system-ui, sans-serif;
+  color: var(--en); font: 400 var(--m) / var(--r) var(--font), system-ui, sans-serif; overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent;
 }
 ::selection { background: rgb(255 255 255 / .24); }
@@ -119,19 +120,19 @@ a { color: inherit; text-decoration: none; }
 
 /* La barra es la misma en toda la página: en la portada solo está más abajo y más grande, y sube al buscar */
 .page[data-moves] :is(.bar, .modes) { transition: translate .45s cubic-bezier(.3, 0, .1, 1); }
-.page[data-home] :is(.bar, .modes) { translate: 0 calc(36dvh - var(--bar)); } .page[data-home] .bar { align-items: flex-end; background: none; }
+.page[data-home] :is(.bar, .modes) { translate: 0 calc(var(--top) - var(--bar)); } .page[data-home] .bar { align-items: flex-end; background: none; }
 .page[data-home] .bar::after { display: none; }
 .page[data-home] .home { display: none; }
 /* El nombre, encima de la caja */
-.brand { position: absolute; top: calc(36dvh - var(--bar) - .75rem); translate: 0 -100%; }
+.brand { position: absolute; top: calc(var(--top) - var(--bar) - .75rem); translate: 0 -100%; }
 .brand h1 { font-size: 3.5rem; font-weight: 500; line-height: 1.2; letter-spacing: -.02em; }
 @media (min-width: 44.01rem) { .home { display: flex; align-items: center; gap: .5rem; width: auto; margin-left: -.2rem; } .home > span { display: inline; font-weight: 500; } }
 .page[data-home] .box { font-size: var(--l); font-weight: 300; }
 .page[data-home] .box textarea { padding-block: .75rem; line-height: calc(1.25 * var(--r)); }
-.page[data-home] main { padding-top: calc(36dvh - var(--bar) + var(--r)); }
+.page[data-home] main { padding-top: calc(var(--top) - var(--bar) + var(--r)); }
 
 /* Los modos: buscar, o practicar con un texto. Siempre debajo de la caja; en la portada, la línea de la caja se enciende sobre el que está puesto */
-.modes { display: flex; justify-content: space-between; max-width: 27rem; font-size: var(--s); }
+.modes { display: flex; justify-content: space-between; max-width: 27rem; font-size: min(var(--s), 4.3vw); }
 .modes a { position: relative; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--ui); transition: color .15s; }
 .modes .icon { width: 1.125rem; height: 1.125rem; }
 .modes [aria-current] { color: var(--en); }
@@ -157,10 +158,12 @@ a { color: inherit; text-decoration: none; }
 /* Mientras la IA escribe, los renglones que vendrán ya ocupan su sitio */
 .coming li { height: calc(1.5 * var(--r)); display: flex; align-items: center; } .coming li::before { content: ""; width: var(--w); height: 1px; background: var(--line); animation: breathe 1.6s calc(var(--i) * .12s) ease-in-out infinite alternate; }
 @keyframes breathe { to { background: var(--ui); } }
+/* Lo que significa en español es un párrafo de dos renglones, no una lista; en celular ocupa tres, que es lo mismo */
+@media (min-width: 44.01rem) { #t-aqui + .coming li { height: var(--r); } }
 .plain { padding-block: .46875rem; }
 .plain .side { color: var(--ui); }
 .side [lang="en"], .side a { color: var(--en); }
-.means li { display: inline; } .means li:not(:last-child)::after { content: "  ·  "; color: var(--ui); white-space: pre; }
+.means li { display: inline; } .means li:not(:last-child)::after { content: "\a0\a0·  "; color: var(--ui); white-space: pre-wrap; } /* el renglón se parte después del punto */
 .peek { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fold[open] > summary .peek { visibility: hidden; }
 .examples { margin-top: calc(var(--r) / 2); } .inside > .examples:first-child { margin-top: 0; }
 .examples > li + li { margin-top: calc(var(--r) / 2); }

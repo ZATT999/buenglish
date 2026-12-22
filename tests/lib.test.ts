@@ -39,6 +39,11 @@ test("AFI: una transcripción limpia por acento", () => {
   assert.equal(pickIpa(list, "uk"), "/kɑːnt/");
   assert.equal(pickIpa([{ text: "/ˈθʌɹə/", tags: ["Scotland"] }], "uk"), undefined);
   assert.equal(pickIpa([{ text: "/ðiː/" }, { text: "/ðə/" }], "us", true), "/ðiː/");
+  // «Once» no es «wants», ni «its», «is», ni «Frank», «freink»; «where» lleva una sola erre
+  for (const [raw, want] of [["/wʌn(t)s/", "wans"], ["/ˈfɹeɪ̯ŋk/", "fraenk"], ["/wɛ˞˞/", "wer"], ["/ˈɛv.(ə.)ɹi/", "EV-ri"], ["/ˈkʌl.t͡ʃ(ə.)ɹəl/", "KAL-cha-ral"], ["/ˈstjuː.dənt/", "STUU-dant"], ["/ˌsɪt.juːˈeɪ.ʃən/", "si-chu-EI-shan"], ["/ˈvæl.juː/", "VAEL-yu"]]) assert.equal(respell(tidyIpa(raw, "us")!), want, raw);
+  assert.equal(respell(tidyIpa("/ˈstjuː.dənt/", "uk")!), "STYUU-dant");
+  const us = (...texts: string[]) => pickIpa(texts.map((text) => ({ text, tags: ["US"] })), "us");
+  assert.deepEqual([us("/ɪʔ.s/", "/ɪts/"), us("/bɪkəz/", "/bɪˈkɔz/"), pickIpa([{ text: "/ˈɛɹi.ə/" }, { text: "/ˈɜːɹɪ.ə/" }], "us"), us("/ˈwʌɹid/", "/ˈwɝ.id/")], ["/ɪts/", "/bɪˈkɔz/", "/ˈɛɹi.ə/", "/ˈwɝ.id/"]);
 });
 test("etiquetas de la definición", () => {
   assert.deepEqual(splitLabels("(transitive or intransitive, slang) To go."), { labels: ["transitive", "intransitive", "slang"], text: "To go." });
@@ -113,7 +118,7 @@ test("tips: sonidos", () => {
 });
 test("la «t» americana: entre vocales y sin fuerza detrás", () => {
   const us = (text: string) => pickIpa([{ text, tags: ["US"] }], "us");
-  for (const [from, to] of [["/ˈmiːtɪŋ/", "/ˈmiːɾɪŋ/"], ["/ˈbɛt.ɚ/", "/ˈbɛɾ.ɚ/"], ["/ˈpɑɹti/", "/ˈpɑɹɾi/"], ["/ˈlɪtəl/", "/ˈlɪɾəl/"], ["/ˈbʌtən/", "/ˈbʌtən/"], ["/hoʊˈtɛl/", "/hoʊˈtɛl/"], ["/ˈlæst.ɪŋ/", "/ˈlæst.ɪŋ/"], ["/ˈwɪntɚ/", "/ˈwɪntɚ/"]]) assert.equal(us(from), to, from);
+  for (const [from, to] of [["/ˈmiːtɪŋ/", "/ˈmiːɾɪŋ/"], ["/ˈbɛt.ɚ/", "/ˈbɛɾ.ɚ/"], ["/ˈpɑɹti/", "/ˈpɑɹɾi/"], ["/ˈlɪtəl/", "/ˈlɪɾəl/"], ["/ˈbʌtən/", "/ˈbʌtən/"], ["/hoʊˈtɛl/", "/hoʊˈtɛl/"], ["/ˈlæst.ɪŋ/", "/ˈlæst.ɪŋ/"], ["/ˈwɪntɚ/", "/ˈwɪntɚ/"], ["/ˈleɪtli/", "/ˈleɪtli/"], ["/ˈlɪtl/", "/lɪɾl/"]]) assert.equal(us(from), to, from);
   assert.equal(pickIpa([{ text: "/ˈbɛt.ə/", tags: ["UK"] }], "uk"), "/ˈbɛt.ə/");
 });
 test("tips: contracciones, incontables, mayúsculas y falsos amigos", () => {

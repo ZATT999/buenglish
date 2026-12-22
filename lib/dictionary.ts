@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AudioClip, Entry, Pair, Phrase, Sense, SpanishEntry, SpanishHit, WordData, WordResponse } from "./types.ts";
 import { asGloss, formOf, isOld, isSaying, posEs, regularPast, relationOf, splitLabels, table, type Lemma } from "./labels.ts";
-import { pickIpa, respell, tidyIpa } from "./pronunciation.ts";
+import { evenly, pickIpa, respell, tidyIpa } from "./pronunciation.ts";
 import { formsOf, OURS, shows } from "./forms.ts";
 import { likelier } from "./language.ts";
 import { isListed, exact, exactKey, savedSentences } from "./sentence-bank.ts";
@@ -93,13 +93,13 @@ export const GRAMMAR = list("a an the and or but nor so yet of to in on at by fo
 const MODALS = list("can could may might must shall should will would ought");
 export const RUDE = /\b(go(es|ing)? down on|jerk(ing)? off|fuck\w*|shit\w*|cunts?|bitch\w*|cocks?|dicks?|ass|asses|asshole\w*|arse\w*|whores?|sluts?|nigg\w+|fag\w*|piss\w*|tits?|titty|pussy|laid|suck|poof)\b/;
 /** Con «\b», que no entiende de tildes, «artículo» y «ridículo» también lo eran. */
-export const RUDE_ES = /(?<!\p{L})(sexo oral|sexualmente|eyacular|testículos?|cachond[oa]s?|genitales|coña|hostias?|cag[aou]\p{L}*|joder|coño|mierda|put[oa]s?|culo|follar\p{L}*|cojones|polla|verga|carajo|maricón)(?!\p{L})/iu;
+export const RUDE_ES = /(?<!\p{L})(sexo oral|correrse|sexualmente|eyacular|testículos?|cachond[oa]s?|genitales|coña|hostias?|cag[aou]\p{L}*|joder|coño|mierda|put[oa]s?|culo|follar\p{L}*|cojones|polla|verga|carajo|maricón|pedos?|pendej[oa]s?)(?!\p{L})/iu;
 
 // ------------------------------------------------ Formas de otras palabras
 
 /** «Abbreviation of television» → television. */
 function shortFor(text: string): Lemma | undefined {
-  const m = text.match(/^(abbreviation|initialism|acronym|contraction) of (?:the )?([A-Za-z][\w' -]*?)\s*(?:[:;,(“.].*)?$/i);
+  const m = text.match(/^(abbreviation|initialism|acronym|contraction) of (?:the )?([A-Za-z][\w' -]*?)\s*(?:\([^)]*\))?\s*(?:[:;,“.].*)?$/i);
   return m ? { word: m[2], relation: /^abb/i.test(m[1]) ? "abreviatura" : /^con/i.test(m[1]) ? "contracción" : "sigla" } : undefined;
 }
 
@@ -204,12 +204,14 @@ function mapForms(raw: RawEntry, word: string): Entry["forms"] {
 export function mapEntry(raw: RawEntry, word = ""): Entry {
   const ipa = (raw.pronunciations ?? []).filter((p) => p.type === "ipa");
   const weak = /^(the|an?)$/.test(word);
+  // «Used other than figuratively: see throw, up» no dice nada
+  const senses = (raw.senses ?? []).filter((s) => !/^(\([^)]*\) )?Used other than /i.test(s.definition));
   return {
     pos: raw.partOfSpeech,
     us: pickIpa(ipa, "us", weak),
     uk: pickIpa(ipa, "uk", weak),
     forms: mapForms(raw, word),
-    senses: (raw.senses ?? []).map(mapSense),
+    senses: (senses.length ? senses : raw.senses ?? []).map(mapSense),
     synonyms: uniq([...(raw.synonyms ?? []), ...(raw.senses ?? []).flatMap((s) => s.synonyms ?? [])]).slice(0, 14),
     antonyms: uniq([...(raw.antonyms ?? []), ...(raw.senses ?? []).flatMap((s) => s.antonyms ?? [])]).slice(0, 10),
   };
@@ -265,13 +267,15 @@ const UNUSED = 4;
 /** Lugar de cada categoría por uso real: «just» es antes adverbio («solo») que adjetivo («justo»). `tags` viene de Datamuse, que no conoce las gramaticales. */
 const placeOf = (pos: string, first: boolean, tags: string[]) => {
   if (FUNCTION.test(pos)) return first ? -0.5 : 0.5;
-  if (/^interje/.test(pos)) return first ? -0.5 : 1.5;
+  if (/^(interje|intj)/.test(pos)) return first ? -0.5 : 1.5;
   if (/^(name|nombre propio)/.test(pos)) return UNUSED + 1;
   const at = tags.indexOf(CODES.find(([re]) => re.test(pos))?.[1] ?? "");
   return at >= 0 ? at : tags.length ? UNUSED : first ? 0 : 1;
 };
 
 type Group = { sense: string; words: { word: string; off: number }[] };
+/** Se dice en otro país, y no aquí. */
+const isLocal = (tags: string[] = []) => tags.some((x) => ELSEWHERE.test(x)) && !tags.some((x) => /colombia|latin-america/i.test(x));
 /** Traducciones de una entrada de kaikki, agrupadas por acepción. */
 function groupsOf(r: Row): Group[] {
   const out: Group[] = [];
@@ -279,10 +283,9 @@ function groupsOf(r: Row): Group[] {
     if ((t.code ?? t.lang_code) !== "es" || !t.word || t.tags?.some((x) => /obsolete|archaic|dated|rare|misspelling/.test(x))) continue;
     const word = cleanTranslation(t.word), sense = t.sense ?? "";
     if (!word) continue;
-    const local = t.tags?.some((x) => ELSEWHERE.test(x)) && !t.tags.some((x) => /colombia|latin-america/i.test(x));
     let g = out.find((x) => x.sense === sense);
     if (!g) out.push((g = { sense, words: [] }));
-    g.words.push({ word, off: local ? 0.3 : t.tags?.some((x) => /vulgar|slang|uncommon/.test(x)) ? 0.4 : 1 });
+    g.words.push({ word, off: isLocal(t.tags) ? 0.3 : t.tags?.some((x) => /vulgar|slang|uncommon/.test(x)) ? 0.4 : 1 });
   }
   for (const g of out) {
     const keep = oneGender(g.words.map((w) => w.word));
@@ -336,7 +339,7 @@ function isHeard(w: string, counts: Counts): boolean {
 }
 
 // En Colombia se entienden, pero se dicen de otra manera
-const SPAIN = /^(enfadad[oa]|enfadarse|ordenador|móvil|aparcar|zumo|patata|coche|chaval|guay|cabreado|billete|cerillo|gilipollas|gilipollez)$/;
+const SPAIN = /^(?:enfadad[oa]|enfadarse|ordenador|móvil|aparcar|zumo|patata|coche|chaval|guay|cabreado|billete|cerillo|gilipollas|gilipollez|alubia|judía|abusón|tarta|jersey|melocotón|cacahuete|lavabo|retrete|maletero|atasco|chirona|trullo|fetén|mono|chulo|quilombo|heladera|frigorífico|beicon|panceta|piruleta|fregona|chándal|bañador|albornoz|aparcamiento|sujetador|braga|camarero|espabilar|bancar|conducir|por mor de|a la postre|con toda la barba|pelín|de vero|acojonante|buey|patos[oa]|cabezota)(?:s|es)?$/;
 /** `base`: viene de la palabra de la que esta es forma. */
 type Ranked = { word: string; score: number; place: number; kind: string; base?: boolean };
 /** Listas de frecuencia: la española dice qué se oye; la inglesa delata lo que quedó sin traducir. */
@@ -377,7 +380,7 @@ function weigh(entries: Entry[], spanish: SpanishEntry[], rows: Row[], tags: str
     // «cabrito» va antes que «niño» en la fuente: sin frases que lo aclaren, decide cuál se oye más
     if (es && !used.any) o.score *= 1 + Math.min(1, Math.log10(1 + (es.get(o.word.toLowerCase()) ?? 0)) / 2.5);
     const n = used(o.word, o.kind === "v" ? names : o.kind === "n" ? conjugated : undefined);
-    o.score = o.score * (odd.has(o) ? 0.35 : SPAIN.test(o.word) ? 0.5 : 1) + (SPAIN.test(o.word) ? 10 : 40) * n * (o.place < UNUSED ? 1 : 0.5);
+    o.score = o.score * (odd.has(o) ? 0.35 : 1) * (SPAIN.test(o.word) ? 0.5 : 1) + (SPAIN.test(o.word) ? 10 : 40) * n * (o.place < UNUSED ? 1 : 0.5);
     proof.set(o.kind, Math.max(n, proof.get(o.kind) ?? 0));
   }
   // De una categoría que casi no se usa solo se echa mano si no hay más
@@ -423,6 +426,16 @@ export function attachTranslations(entries: Entry[], rows: Row[]) {
       }
       if (best) best.es = uniq([...best.es, ...es]);
     }
+  }
+}
+
+/** «Nice» no es «paja», que solo se dice en el Perú, ni «good», «fetén»: de cada acepción queda lo que se oye aquí, y primero lo que ya está en la cabecera. */
+export function heardHere(entries: Entry[], rows: Row[], shown: string[], es: Counts, en?: Counts) {
+  const local = new Set(rows.flatMap((r) => (r.translations ?? []).filter((t) => isLocal(t.tags)).map((t) => plain(cleanTranslation(t.word ?? "") ?? ""))));
+  const at = (t: string) => shown.findIndex((x) => plain(x) === plain(t)) + 1 || 99, often = (t: string) => Math.min(...t.toLowerCase().split(" ").map((w) => es.get(w) ?? 0));
+  for (const s of entries.flatMap((e) => e.senses.flatMap(flat))) {
+    const top = Math.max(...s.es.map(often));
+    s.es = s.es.filter((t) => at(t) < 99 || (!SPAIN.test(t) && !local.has(plain(t)) && often(t) > top / 20 && (en?.get(t) ?? 0) <= 20 * (often(t) + 0.5))).sort((a, b) => at(a) - at(b) || often(b) - often(a));
   }
 }
 
@@ -573,8 +586,8 @@ async function getSentences(word: string): Promise<Pair[] | undefined> {
   return found ?? (saved.length ? saved : undefined);
 }
 // «Vosotros» y «vos» confunden a quien estudia en Colombia; lo demás solo resta. «contás», «sentate» y «daos prisa» son de allá; «serás», «estás» y «quizás», no
-export const FAR = /(?<!\p{L})(vos|sos|che|vosotr[oa]s|vuestr[oa]s?|os|\p{L}+(?:[áé]is|[íi]ais|abais|[aei]steis|[aeiu]rais|[aei]seis)|(?!(?:est|m|adem|quiz|jam|tom|comp|vir|g|nicol)ás)\p{L}+(?<!r)ás|(?:pod|ten|quer|sab|hac|cre|deb|pon|conoc|entend|com|le|parec|perd)és|(?:ven|dec|viv|sal|sent|segu)ís|(?:mir|and|esper|escuch|mastic|dej|tom|fij|call)á|(?:ven|dec|sal|segu)í|gilipollas|me chupa un huevo|(?!(?:c|l|bacal)aos)\p{L}+aos|\p{L}+[aei]d(?:me|nos|l[aeo]s?)|(?:ven|sal|dec|abr|segu|ped|o)[ií]d|(?:mir|esper|habl|call|dej|escuch|tom|pas|entr|ayud|llam|and|par)ad|(?:hac|pon|ten|tra|com|le|mov|volv|corr)ed|(?:sent|par|qued|call|fij|and|acord|levant|cont|dej|mir|esper|ayud|prest|perdon|escuch|llam|apur)a(?:te|me|nos|l[aeo])|(?:dec|segu|ven|ped)i(?:me|te|l[aeo]))(?!\p{L})/iu;
-const LOCAL = /(?<!\p{L})(pilchas?|nafta|chachi|tronco|chaval\p{L}*|güey|guay|mola|coches?|ordenador|móvil|tío|cog[eií]\p{L}*|gasoil|patatas?|zumo)(?!\p{L})/iu;
+export const FAR = /(?<!\p{L})(vos|sos|che|vosotr[oa]s|vuestr[oa]s?|os|\p{L}+(?:[áé]is|[íi]ais|abais|[aei]steis|[aeiu]rais|[aei]seis)|(?!(?:est|m|adem|quiz|jam|tom|comp|vir|g|nicol|pap|mam|sof)ás)\p{L}+(?<!r)ás|(?:pod|ten|quer|sab|hac|cre|deb|pon|conoc|entend|com|le|parec|perd)és|(?:ven|dec|viv|sal|sent|segu)ís|(?:volv|pon|hac|ten|com|corr|mov|aprend|met)é|(?:mir|and|esper|escuch|mastic|dej|tom|fij|call)á|(?:ven|dec|sal|segu)í|gilipollas|me chupa un huevo|(?!(?:c|l|bacal)aos)\p{L}+aos|\p{L}+[aei]d(?:me|nos|l[aeo]s?)|(?:ven|sal|dec|abr|segu|ped|o)[ií]d|(?:mir|esper|habl|call|dej|escuch|tom|pas|entr|ayud|llam|and|par)ad|(?:hac|pon|ten|tra|com|le|mov|volv|corr)ed|(?:sent|par|qued|call|fij|and|acord|levant|cont|dej|mir|esper|ayud|prest|perdon|escuch|llam|apur)a(?:te|me|nos|l[aeo])|(?:dec|segu|ven|ped)i(?:me|te|l[aeo])|(?:met|mov|pon|volv|hac)e(?:te|me)|\p{L}+éosl[aeo]s?)(?!\p{L})/iu;
+const LOCAL = /(?<!\p{L})(órale|ándale|híjole|chido|chamba|boludo|pilchas?|nafta|chachi|tronco|chaval\p{L}*|güey|guay|mola|coches?|ordenador|móvil|tío|cog[eií]\p{L}*|gasoil|patatas?|zumo)(?!\p{L})/iu;
 /** Las frases en que aparece esa palabra y no otra: «Polish» no vale para «polish», salvo si abre la frase. */
 function withWord(pairs: Pair[], word: string): Pair[] {
   const text = escape(word).replace(/[ -]/g, "[ -]"), edge = (t: string) => `(?<![\\p{L}'])${t}(?![\\p{L}'])`;
@@ -612,36 +625,41 @@ export function pickExamples(pairs: Pair[], translations: string[], max = 12): P
 const OWN = list("shorts sis during evening morning according weed wicked rugged trigger drug willing beloved spick dogged crooked bonkers shenanigans caries laden abode overlay rid ground wound rose born bore bit lay dove stove rent shore remains headquarters odds thanks news bummer clothes goods customs riches manners overalls briefs hives glasses pants jeans scissors stairs data media series species lighter cooler cleaner stranger number flatter rather next near upper inner outer utter latter lesser more most less least further farther mine people");
 /** Los «-ing» que se usan sobre todo como verbo. En los demás manda su propio significado: «building», «meeting». */
 const VERBISH = list("being having doing going making getting coming looking taking saying giving trying thinking talking waiting running showing keeping knowing leaving seeing telling helping holding hearing finding losing eating drinking driving playing putting letting bringing sitting standing walking using turning calling asking wearing paying sending falling buying selling winning flying sleeping crying laughing singing dancing swimming killing dying lying hiding watching listening speaking staying moving breaking stealing choosing staring counting stopping beating picking remembering catching screaming praying jumping digging signing hitting sticking wasting chasing joking kidding guessing passing fighting working feeling happening starting wondering ringing hanging grunting shouting");
-const ODD_FORM = /dialect|nonstandard|rare|archaic|obsolete|proscribed|eye dialect|now (colloquial|informal)/i;
+const ODD_FORM = /dialect|nonstandard|rare|archaic|obsolete|proscribed|southern us|now (colloquial|informal)/i;
+/** «Learned»: «US, New Zealand and dialectal English». Lo normal en Estados Unidos no es raro. */
+const odd = (labels: string[], text = "") => ODD_FORM.test(labels.join() + text) && !(labels.some((l) => /^(chiefly )?(us|canada)$/i.test(l)) && !/proscribed/i.test(labels.join()));
 
 /** De las formas iguales de una misma palabra se dice una sola cosa: «pasado y participio». */
 function firstForm(forms: Lemma[], heard: (w: string) => number): Lemma | undefined {
   // «does» figura antes como plural de «doe» que como «do»
   const f = forms.find((x) => forms.every((y) => heard(y.word) < 20 * (heard(x.word) + 1))) ?? forms[0], same = forms.filter((x) => x.word === f?.word).map((x) => x.relation);
   if (!f) return;
-  if (same.includes("pasado simple") && same.includes("participio")) return { word: f.word, relation: "pasado y participio" };
+  if (same.includes("pasado y participio") || (same.includes("pasado simple") && same.includes("participio"))) return { word: f.word, relation: "pasado y participio" };
   return same.includes("plural") && same.includes("tercera persona del singular") ? { word: f.word, relation: BOTH } : f;
 }
 const BOTH = "plural y tercera persona";
 // Las que no empiezan igual que su base; cualquier otra es un error de la fuente («tired», de «cansar»)
 const SUPPLETIVE = /^(be|go|eat|good|well|bad|ill|badly|i|far|little|many|much)$/i;
 export function lemmaOf(word: string, own: Spanish[], forms: Lemma[], entries: Entry[], heard: (w: string) => number = () => 0): Lemma | undefined {
-  if (MODALS.has(word) || OWN.has(word)) return;
+  if (MODALS.has(word) || OWN.has(word.split(" ")[0])) return; // «lay off» tampoco es el pasado de «lie off»
   // «I have saw» lo dice alguna gente, y por eso figura como participio: no hay que enseñarlo
-  const wrong = (s: Sense) => /participle/.test(s.def) && ODD_FORM.test(s.labels.join() + s.def.replace(/ of .*/, ""));
-  const never = (base: string) => { const all = entries.flatMap((e) => e.senses).filter((s) => /participle/.test(s.def) && formOf(s.def)?.word === base); return all.length > 0 && all.every(wrong); };
-  const ok = (f: Lemma) => f.word.toLowerCase().replace(/\.$/, "") !== word.toLowerCase() && !(f.relation === "participio" && never(f.word)) && (f.relation === "escritura incorrecta" || f.word[0].toLowerCase() === word[0].toLowerCase() || SUPPLETIVE.test(f.word) || !/pasado|participio|plural|-ing|persona/.test(f.relation));
+  const wrong = (s: Sense) => /participle/.test(s.def) && odd(s.labels, s.def.replace(/ of .*/, ""));
+  // «Sank»: la española lo da también por participio; la inglesa, solo por pasado
+  const never = (base: string) => { const all = entries.flatMap((e) => e.senses).filter((s) => /past|participle/.test(s.def) && formOf(s.def)?.word === base); return all.length > 0 && all.every((s) => wrong(s) || !/participle/.test(s.def)); };
+  const ok = (f: Lemma) => !/ be$/.test(f.word) && f.word.toLowerCase().replace(/\.$/, "") !== word.toLowerCase() && !(f.relation === "participio" && never(f.word)) && (f.relation === "escritura incorrecta" || f.word[0].toLowerCase() === word[0].toLowerCase() || SUPPLETIVE.test(f.word) || !/pasado|participio|plural|-ing|persona/.test(f.relation));
   // «untill»: si todo es antiguo, vale lo antiguo
   const dead = entries.every((e) => e.senses.every((s) => s.old)), real = own.length || forms.length || heard(word) > 5;
   const english = entries.map((e) => {
     const now = e.senses.filter((s) => (!s.old || dead) && !wrong(s));
     return { n: now.length, forms: now.map((s) => {
       const short = own.length ? undefined : shortFor(s.def);
-      const f = real && ODD_FORM.test(s.labels.join() + s.def) ? undefined : (formOf(s.def) ?? (short && !/ /.test(short.word) && heard(short.word) > 5 ? short : undefined));
+      const f = real && odd(s.labels, s.def) ? undefined : (formOf(s.def) ?? (short && !/ /.test(short.word) && heard(short.word) > 5 ? short : undefined));
       return f && ok(f) ? f : undefined;
     }) };
   });
-  const given = forms.filter(ok), whole = english.flatMap((e) => (e.n && e.forms.every(Boolean) ? (e.forms as Lemma[]) : [])), all = [...given, ...whole];
+  const whole = english.flatMap((e) => (e.n && e.forms.every(Boolean) ? (e.forms as Lemma[]) : []));
+  // «Woken» es de «wake»: la española dice que de «woke», que se oye menos
+  const given = forms.filter((f) => ok(f) && !whole.some((x) => /^(pasado|participio)/.test(f.relation) && x.relation === f.relation && x.word !== f.word && heard(x.word) > heard(f.word))), all = [...given, ...whole];
   if (own.length) {
     // «arms»: la española solo dice que es de «to arm»; la inglesa añade que es el plural
     const all = [...given, ...whole.filter((x) => /pasado|participio|-ing|ativo$/.test(x.relation) || given.some((g) => g.word === x.word))].filter((x) => x.relation !== "variante" && (x.relation !== "forma en -ing" || VERBISH.has(word)));
@@ -650,10 +668,13 @@ export function lemmaOf(word: string, own: Spanish[], forms: Lemma[], entries: E
   const some = english.flatMap((e) => e.forms).filter((f) => f !== undefined), total = english.reduce((n, e) => n + e.n, 0);
   // «TV»: la primera acepción es «abreviatura de television»; las demás son siglas raras
   const short = english[0]?.forms[0];
-  if (short && /^(abreviatura|contracción)$/.test(short.relation)) return short;
+  if (short && !given.length && /^(abreviatura|contracción)$/.test(short.relation)) return short;
   // «drank» también es, en jerga, un jarabe para la tos: el pasado de un verbo corriente va antes
   const past = english.some((e) => e.forms[0]?.relation.startsWith("pasado") && heard(e.forms[0].word) > 3);
-  return all.find((f) => f.relation === "forma en -ing" && VERBISH.has(word)) ?? (past || given.length || all.some((f) => f.relation === "escritura incorrecta") || (english[0]?.n && english[0].forms.every(Boolean)) || some.length * 2 >= total ? firstForm([...all, ...some], heard) : undefined);
+  const main = !!english[0]?.n && english[0].forms.every(Boolean);
+  // «throw up» no es «throwup» mal escrito, ni «hurdle», «hurtle», aunque lo digan de uno de sus usos
+  const mine = [...all, ...some].filter((f) => (past ? /pasado|participio/.test(f.relation) : main || !/^(variante|escritura)/.test(f.relation) || (!word.includes(" ") && (f.relation === "variante" || heard(f.word) > heard(word)))));
+  return all.find((f) => f.relation === "forma en -ing" && VERBISH.has(word)) ?? (past || given.length || mine.some((f) => f.relation === "escritura incorrecta") || main || some.length * 2 >= total ? firstForm(mine, heard) : undefined);
 }
 
 // -------------------------------------------------- Lo que ninguna fuente trae
@@ -692,6 +713,80 @@ export const BY_HAND: Record<string, string[]> = table({
   "you know": ["¿sabes?", "tú sabes"], "I mean": ["o sea", "quiero decir"], "show up": ["aparecer", "presentarse"], "end up": ["terminar", "acabar"], "turn out": ["resultar"], "work out": ["hacer ejercicio", "salir bien", "resolver"], "make sure": ["asegurarse de"], "let go": ["soltar", "dejar ir"], "run out of": ["quedarse sin"], "get rid of": ["deshacerse de"], "get along": ["llevarse bien"], "catch up": ["ponerse al día", "alcanzar"], "make up": ["inventar", "reconciliarse", "maquillar"],
   "look forward to": ["tener ganas de", "esperar con ilusión", "no ver la hora de"], "break a leg": ["mucha suerte", "que te vaya bien"], "take care": ["cuídate", "cuidar", "encargarse de"], "get away with": ["salirse con la suya", "salir impune"], "freak out": ["perder el control", "enloquecer", "asustarse"], "show off": ["presumir", "lucirse"],
   "hit the road": ["ponerse en camino", "irse"], "no big deal": ["no es para tanto", "no pasa nada"], "piece of cake": ["pan comido", "muy fácil"], fridge: ["nevera", "refrigerador"], popcorn: ["crispetas", "palomitas de maíz"], shorts: ["pantalones cortos", "pantaloneta"], guts: ["agallas", "tripas"], sis: ["hermana"], gotcha: ["te tengo", "ya entendí", "caíste"],
+  by: ["por", "junto a", "al lado de", "antes de"], now: ["ahora", "ya"], please: ["por favor", "complacer", "agradar"], together: ["juntos", "junto", "a la vez"], hold: ["sostener", "agarrar", "aguantar", "esperar"], friend: ["amigo", "amiga"], great: ["genial", "grandioso", "excelente", "gran"], phone: ["teléfono", "celular", "llamar"], men: ["hombres"], hell: ["infierno", "diablos"], hello: ["hola", "aló"], yep: ["sí", "sip"],
+  doctor: ["doctor", "médico"], parents: ["padres", "papás"], murder: ["asesinato", "asesinar"], either: ["cualquiera de los dos", "tampoco", "o"], stand: ["pararse", "estar de pie", "soportar", "aguantar"], company: ["empresa", "compañía"], letter: ["carta", "letra"], wear: ["usar", "llevar puesto", "ponerse", "desgastar"], forever: ["para siempre", "eternamente"], anywhere: ["en cualquier parte", "en algún lugar", "en ninguna parte"],
+  turn: ["girar", "voltear", "turno", "volverse"], race: ["carrera", "raza", "competir"], box: ["caja", "boxear"], trip: ["viaje", "paseo", "tropezar"], swear: ["jurar", "decir groserías"], mate: ["amigo", "compañero", "pareja"], mess: ["desorden", "lío", "desastre"], knock: ["tocar la puerta", "golpear", "golpe"], rights: ["derechos"], kidding: ["bromeando", "en broma"], brown: ["café", "marrón", "castaño"], max: ["máximo"],
+  ID: ["identificación", "documento de identidad"],
+  drive: ["manejar", "conducir", "llevar"], driver: ["conductor", "chofer"], catch: ["atrapar", "agarrar", "coger", "alcanzar"], park: ["parque", "estacionar", "parquear"], parking: ["parqueadero", "estacionamiento"], trunk: ["baúl", "tronco", "trompa"], sidewalk: ["andén", "acera"], ticket: ["boleta", "tiquete", "multa"], block: ["cuadra", "bloque", "bloquear"], outlet: ["tomacorriente", "salida"], bathroom: ["baño"],
+  toilet: ["inodoro", "baño", "sanitario"], sink: ["hundirse", "lavaplatos", "lavamanos"], faucet: ["llave", "grifo"], blanket: ["cobija", "manta"], closet: ["clóset", "armario"], refrigerator: ["nevera", "refrigerador"], mop: ["trapero", "trapeador", "trapear"], laundry: ["ropa sucia", "ropa por lavar", "lavandería"], stapler: ["cosedora", "grapadora"],
+  peach: ["durazno", "melocotón"], banana: ["banano", "plátano"], cake: ["torta", "pastel", "ponqué"], pie: ["pastel", "tarta"], soda: ["gaseosa", "refresco"], lollipop: ["colombina", "chupeta", "paleta"], straw: ["pitillo", "pajita", "paja"], shrimp: ["camarón"], bacon: ["tocineta", "tocino"], sausage: ["salchicha", "chorizo"], snack: ["refrigerio", "pasabocas", "merienda"], lunch: ["almuerzo", "almorzar"], chips: ["papas fritas"],
+  fries: ["papas fritas"], mushroom: ["champiñón", "hongo"], waiter: ["mesero"], sweater: ["suéter", "saco", "buzo"], sweatshirt: ["buzo", "sudadera"], hoodie: ["buzo con capucha", "saco con capucha"], jeans: ["jeans", "bluyines"], sock: ["media", "calcetín"], sneakers: ["tenis", "zapatillas"], slippers: ["pantuflas", "chanclas"], swimsuit: ["vestido de baño", "traje de baño"], panties: ["calzones", "pantis"], dress: ["vestido", "vestirse", "vestir"],
+  backpack: ["mochila", "morral"], purse: ["bolso", "cartera"],
+  mad: ["enojado", "loco", "furioso"], upset: ["disgustado", "molesto", "alterado"], annoyed: ["molesto", "fastidiado", "irritado"], cute: ["lindo", "tierno", "bonito"], buddy: ["amigo", "compañero", "parce"], lazy: ["perezoso", "flojo"], broke: ["rompió", "dañó", "sin plata"], pregnant: ["embarazada"], interested: ["interesado"], bored: ["aburrido"], amazed: ["asombrado", "sorprendido"], shocked: ["impactado", "horrorizado"], terrified: ["aterrorizado"], thrilled: ["feliz", "emocionado"], stressed: ["estresado"], offended: ["ofendido"], involved: ["involucrado", "metido"], engaged: ["comprometido", "ocupado"], divorced: ["divorciado"], scary: ["que da miedo", "aterrador"], excited: ["emocionado", "entusiasmado"], surprised: ["sorprendido"], relax: ["relajarse", "descansar", "relajar"],
+  lame: ["aburrido", "sin gracia", "cojo"], nuts: ["loco", "nueces"], creepy: ["espeluznante", "que da miedo", "raro"], heartbroken: ["con el corazón roto", "destrozado"], homesick: ["con nostalgia de su casa", "nostálgico"], hangover: ["resaca", "guayabo"], hungover: ["con resaca", "enguayabado"], tipsy: ["prendido", "medio borracho"], blonde: ["rubia", "mona"], babysitter: ["niñera"], teacher: ["profesor", "maestro"],
+  dorm: ["residencia estudiantil"], freshman: ["estudiante de primer año", "novato"], grade: ["nota", "grado", "calificar"], major: ["mayor", "importante", "carrera"], paycheck: ["sueldo", "cheque de pago"], cubicle: ["cubículo"], sidekick: ["compañero", "ayudante", "mano derecha"], trailer: ["avance", "tráiler", "remolque"],
+  lit: ["buenísimo", "encendido"], salty: ["salado", "resentido"], dope: ["genial", "droga"], cringe: ["pena ajena", "vergüenza ajena", "encogerse"], ghosting: ["desaparecer sin decir nada"], hype: ["emoción", "expectativa"], hella: ["muy", "un montón de"], lowkey: ["un poco", "en secreto"], "no cap": ["de verdad", "sin mentir"], fam: ["familia", "parce"], bae: ["amor", "mi amor"], YOLO: ["solo se vive una vez"], crush: ["amor platónico", "aplastar"],
+  bestie: ["mejor amiga", "mejor amigo"], shoutout: ["saludo", "mención"], bruh: ["hermano", "parce"], ily: ["te quiero", "te amo"], nvm: ["olvídalo", "no importa"], smh: ["qué decepción"], ty: ["gracias"], thx: ["gracias"], pls: ["por favor"], np: ["de nada", "no hay problema"], hbu: ["¿y tú?"], wyd: ["¿qué haces?"], ikr: ["¿cierto que sí?", "exacto"], tmi: ["demasiada información"], bff: ["mejor amiga", "mejor amigo"],
+  bf: ["novio"], gf: ["novia"], rn: ["ahora mismo"], bc: ["porque"], jk: ["es broma"], ttyl: ["hablamos luego"], faq: ["preguntas frecuentes"], diy: ["hazlo tú mismo"],
+  "going to": ["ir a", "voy a", "va a"], "want to": ["querer", "quiero"], "need to": ["necesitar", "tener que"], "have to": ["tener que", "deber"], "has to": ["tiene que"], "had to": ["tuvo que", "tenía que"], "got to": ["tener que", "tengo que"], "have got to": ["tener que"], "ought to": ["debería"], "had better": ["más vale que", "es mejor que"], "would rather": ["preferiría"], "there is": ["hay"], "there are": ["hay"],
+  "let me": ["déjame"], "a bit": ["un poco"], "a little bit": ["un poquito"], "a couple of": ["un par de"], "a bunch of": ["un montón de"], "a ton of": ["un montón de"], "lots of": ["mucho", "un montón de"], "plenty of": ["mucho", "bastante"], "each one": ["cada uno"], "every day": ["todos los días", "cada día"], "every single day": ["todos los días, sin falta"], "most of the time": ["casi siempre", "la mayor parte del tiempo"],
+  "half an hour": ["media hora"], "for a while": ["por un rato", "por un tiempo"], "for the first time": ["por primera vez"], "in the middle of": ["en medio de", "a mitad de"], "in front of": ["frente a", "delante de"], "out of": ["de", "sin", "fuera de"], "because of": ["a causa de", "por culpa de", "por"], "so that": ["para que"], "as if": ["como si"], "and then": ["y luego", "y entonces"], "how old": ["¿cuántos años?"],
+  "how often": ["¿cada cuánto?", "¿con qué frecuencia?"], "how about": ["¿qué tal?", "¿y qué tal si…?"], "what about": ["¿y qué hay de…?", "¿qué tal…?"], "what if": ["¿y si…?"], "what kind of": ["¿qué tipo de…?", "¿qué clase de…?"],
+  "as far as I know": ["que yo sepa", "hasta donde sé"], "to be honest": ["para ser sincero", "la verdad"], "to tell you the truth": ["a decir verdad", "la verdad"], "by accident": ["sin querer", "por accidente"], "in trouble": ["en problemas", "en un lío"], "in love": ["enamorado"], "for sure": ["seguro", "sin duda"], "no wonder": ["con razón"], "not really": ["en realidad no", "no mucho"], "not anymore": ["ya no"],
+  "not at all": ["para nada", "en absoluto", "no hay de qué"], "not a chance": ["ni loco", "de ninguna manera"], "all right": ["está bien", "de acuerdo", "bien"], "you too": ["tú también", "igualmente"], "you bet": ["claro que sí"], "you got it": ["claro que sí", "entendido", "lo lograste"], "I got you": ["te tengo", "te entiendo"], "I feel you": ["te entiendo"], "I guess": ["supongo"], "I bet": ["apuesto a que", "seguro que"],
+  "I feel like": ["tengo ganas de", "siento que"], "I'd like to": ["me gustaría", "quisiera"], "I'd love to": ["me encantaría"], "I'm in": ["cuenta conmigo", "me apunto"], "I'm out": ["no cuentes conmigo", "me voy"], "I'm on it": ["yo me encargo"], "I'm done": ["ya terminé", "no más"], "I'm down": ["me apunto", "estoy de acuerdo"], "I'm broke": ["estoy sin plata", "estoy quebrado"], "can't wait": ["no ver la hora de", "morirse de ganas"],
+  "let me think": ["déjame pensar"], "tell me": ["dime", "cuéntame"],
+  "let's go": ["vamos", "vámonos", "dale"], "hurry up": ["apúrate", "apurarse", "date prisa"], "go away": ["vete", "irse", "lárgate"], "go back": ["volver", "regresar"], "go for it": ["hazlo", "dale", "ve por ello"], "get it": ["entender", "conseguirlo", "ya entiendo"], "got it": ["entendido", "ya entendí", "lo tengo"], "get on": ["subirse", "llevarse bien"], "get off": ["bajarse", "quitarse", "salir del trabajo"], "get ready": ["alistarse", "prepararse"],
+  "get over it": ["supéralo"], "get along with": ["llevarse bien con"], "break up with": ["terminar con"], "hang out with": ["salir con", "pasar el rato con"], "catch up with": ["alcanzar a", "ponerse al día con"], "keep up with": ["seguirle el paso a"], "make up for": ["compensar"], "fed up with": ["harto de"], "hook up": ["tener algo con alguien", "conectar"], "make it": ["lograrlo", "llegar a tiempo"], "make money": ["ganar plata", "ganar dinero"],
+  "take it": ["tómalo", "toma", "aguantar"], "take part": ["participar"], "take place": ["tener lugar", "ocurrir"], "take a shower": ["bañarse", "ducharse"], "take a picture": ["tomar una foto"], "keep in mind": ["tener en cuenta", "recordar"], "pissed off": ["furioso", "emputado"], "cell phone": ["celular"], jam: ["mermelada", "trancón", "atascar"], john: ["baño"], pleased: ["contento", "satisfecho"], "gas station": ["bomba de gasolina", "gasolinera"], "parking lot": ["parqueadero", "estacionamiento"], "traffic jam": ["trancón", "embotellamiento"],
+  "stop it": ["basta", "ya basta", "deja eso"], "stop that": ["deja eso", "ya basta"], "watch out": ["cuidado", "ten cuidado"], "look out": ["cuidado"], "watch your mouth": ["cuida tus palabras"], "wait up": ["espera", "espérame"], "listen up": ["escuchen", "pon atención"], "stay with me": ["quédate conmigo"], "stay tuned": ["no te lo pierdas", "atento a lo que viene"], "don't forget": ["no olvides"], "do me a favor": ["hazme un favor"],
+  "give me a hand": ["échame una mano", "ayúdame"], "give it a try": ["inténtalo", "pruébalo"], "get the hell out": ["lárgate"], "here you go": ["aquí tienes", "toma"], "there you go": ["ahí tienes", "eso es"], "here comes": ["aquí viene"], "that's it": ["eso es todo", "ya está", "eso es"], "that's why": ["por eso"], "that's awesome": ["qué genial", "qué chévere"], "it sucks": ["es horrible", "qué mal"], "it sounds like": ["parece que", "suena como"],
+  "it's nothing": ["no es nada", "de nada"], "it's a pleasure": ["es un placer", "mucho gusto"],
+  "what's up": ["¿qué más?", "¿qué tal?", "¿qué pasa?"], "what's wrong": ["¿qué pasa?", "¿qué tienes?"], "what's happening": ["¿qué está pasando?", "¿qué pasa?"], "what's going on": ["¿qué está pasando?", "¿qué pasa?"], "what are you gonna do": ["¿qué vas a hacer?"], "how could you": ["¿cómo pudiste?"], "how many times": ["¿cuántas veces?"], "how nice": ["qué bien", "qué lindo"], "how's life": ["¿cómo va todo?"], "have you ever": ["¿alguna vez has…?"],
+  "do you want": ["¿quieres?"], "do you mind": ["¿te molesta?", "¿te importa?"], "are you with me": ["¿me sigues?", "¿estás conmigo?"], "when are you coming": ["¿cuándo vienes?"], "who knows": ["quién sabe"], "nice to meet you": ["mucho gusto", "encantado de conocerte"], "nice to see you": ["qué gusto verte"], "good to see you": ["qué gusto verte"], "how do you do": ["mucho gusto", "¿cómo está usted?"], "good evening": ["buenas noches", "buenas tardes"],
+  "good idea": ["buena idea"], "good point": ["buen punto", "tienes razón"], "good to know": ["es bueno saberlo"], "nice job": ["buen trabajo"], "nice try": ["buen intento"], "have a good one": ["que te vaya bien"], "catch you later": ["nos vemos"],
+  "blow up": ["explotar", "inflar"], "break down": ["dañarse", "vararse", "derrumbarse"], "break up": ["terminar", "separarse", "romper"], "bring back": ["traer de vuelta", "devolver"], "burn out": ["agotarse", "quemarse"], "call back": ["devolver la llamada"], "catch on": ["ponerse de moda", "entender"], "check in": ["registrarse"], "check out": ["echar un vistazo", "mirar", "dejar el hotel"], "cheer up": ["anímate", "ánimo", "alegrarse"],
+  "come across": ["encontrarse con", "dar la impresión de"], "come along": ["venir", "acompañar"], "come around": ["pasar a visitar", "entrar en razón"], "come down": ["bajar"], "come through": ["lograrlo", "cumplir"], "come up": ["surgir", "acercarse"], "come up with": ["ocurrirse", "inventar", "idear"], "do over": ["volver a hacer"], "drop by": ["pasar a visitar"], "drop off": ["dejar", "entregar", "disminuir"], "drop out": ["dejar los estudios", "abandonar"],
+  "fall for": ["enamorarse de", "caer en"], "fill in": ["llenar", "reemplazar", "poner al tanto"], "fill out": ["llenar", "diligenciar"], "get away": ["escaparse", "alejarse"], "get by": ["arreglárselas", "defenderse"], "get down": ["agacharse", "bajarse", "deprimir"], "get out": ["salir", "sal", "fuera"], "get together": ["reunirse", "juntarse"], "give away": ["regalar", "delatar"], "go on": ["seguir", "continuar", "pasar"],
+  "go over": ["revisar", "repasar"], "head out": ["salir", "irse"], "help out": ["ayudar", "dar una mano"], "hold on": ["espera", "aguantar", "agarrarse"], "keep up": ["mantener", "seguir el ritmo"], "lead to": ["llevar a", "causar"], "leave out": ["omitir", "dejar por fuera"], "let down": ["decepcionar", "defraudar"], "let out": ["dejar salir", "soltar"], "live with": ["vivir con", "aguantar"], "look into": ["investigar"],
+  "make out": ["besarse", "distinguir", "entender"], "mess up": ["embarrarla", "arruinar", "desordenar"], "mix up": ["confundir", "mezclar"], "move in": ["mudarse", "irse a vivir"], "move out": ["mudarse", "irse de la casa"], "pass out": ["desmayarse", "repartir"], "pay back": ["devolver", "pagar"], "pick out": ["elegir", "escoger"], "pull off": ["lograr", "sacar adelante"], "pull over": ["parar a un lado", "orillarse"],
+  "put down": ["bajar", "soltar", "menospreciar"], "put off": ["aplazar", "posponer", "dejar para después"], "put out": ["apagar", "sacar"], "put up": ["colgar", "levantar", "alojar"], "rip off": ["estafar", "arrancar"], "run away": ["huir", "escaparse"], "run into": ["encontrarse con", "chocar con"], "run out": ["acabarse", "quedarse sin"], "sell out": ["agotarse", "venderse"], "send back": ["devolver"], "set up": ["montar", "preparar", "configurar"],
+  "shut up": ["cállate", "callarse"], "sign in": ["iniciar sesión", "registrarse"], "sign up": ["inscribirse", "registrarse"], "slow down": ["ir más despacio", "más despacio", "frenar"], "speak up": ["hablar más fuerte", "hablar claro"], "stand by": ["esperar", "estar listo", "apoyar"], "stand out": ["destacarse", "sobresalir"], "stand up for": ["defender", "dar la cara por"], "stick around": ["quedarse"], "stick to": ["ceñirse a", "seguir con"],
+  "stick with": ["seguir con"], "take apart": ["desarmar"], "take on": ["asumir", "enfrentarse a"], "take over": ["tomar el control", "encargarse"], "take up": ["empezar a practicar", "ocupar"], "talk back": ["contestar mal"], "team up": ["unirse", "formar equipo"], "throw up": ["vomitar"], "turn around": ["darse la vuelta", "voltearse"], "use up": ["gastar", "acabar"], "wake up": ["despertarse", "despertar", "despierta"],
+  "walk away": ["irse", "alejarse"], "warm up": ["calentar", "entrar en calor"], "wash up": ["lavarse las manos", "lavar los platos"], "wear out": ["desgastar", "agotar"], "wind up": ["terminar", "acabar"], "work on": ["trabajar en"],
+  "run late": ["ir tarde", "retrasarse"], overreact: ["exagerar"],
+  "for good": ["para siempre", "definitivamente"], "time off": ["tiempo libre", "vacaciones"],
+  "what'd": ["¿qué…? (en pasado)"], "where'd": ["¿dónde…? (en pasado)"], "how'd": ["¿cómo…? (en pasado)"], "why'd": ["¿por qué…? (en pasado)"], "what're": ["qué son", "qué están"], "who're": ["quiénes son", "quiénes están"], "where're": ["dónde están", "dónde son"], "how're": ["cómo están", "cómo son"], "there're": ["hay"], "there'd": ["habría", "había"], "there'll": ["habrá", "va a haber"], "there've": ["ha habido"],
+  "might've": ["puede que haya", "quizá"], "must've": ["debió haber", "debe haber"], "shouldn't've": ["no debería haber"], "o'clock": ["en punto"], "'bout": ["sobre", "más o menos"], "'til": ["hasta"], betcha: ["te apuesto a que"], whatcha: ["qué estás", "qué"], lotta: ["mucho", "un montón de"], finna: ["voy a", "estar por"], tryna: ["tratando de"], Imma: ["voy a"], "I'mma": ["voy a"], "gonna be": ["va a ser"],
+  nope: ["no", "nop"], yup: ["sí", "sip"], yay: ["yupi", "viva"], ew: ["guácala", "qué asco"], eww: ["guácala", "qué asco"], ugh: ["uf", "qué asco"], meh: ["más o menos", "ni fu ni fa"], "mm-hmm": ["ajá"], dang: ["caramba", "rayos"], frickin: ["maldito"], wassup: ["¿qué más?", "¿qué tal?"], sup: ["¿qué más?", "¿qué tal?"], bruv: ["hermano", "parce"], homie: ["parce", "amigo"], bloke: ["tipo", "hombre"], babe: ["amor", "mi amor", "bebé"],
+  hun: ["cariño"], hon: ["cariño", "mi amor"], darling: ["cariño", "mi amor", "querido"], dork: ["tonto", "ñoño"], sucker: ["ingenuo", "incauto"], geek: ["ñoño", "fanático"], jock: ["deportista"], bully: ["matón", "acosador", "hacer bullying"], badass: ["duro", "genial", "tremendo"], boomer: ["persona chapada a la antigua"], rizz: ["labia", "encanto"], swag: ["estilo", "flow"], drip: ["gotear", "goteo", "estilo"], bougie: ["gomelo", "de gustos caros"],
+  clingy: ["intenso", "pegajoso"], thirsty: ["sediento", "con sed"], stan: ["ser fanático de"], throwback: ["recuerdo", "vuelta al pasado"], clapback: ["respuesta tajante"], "glow up": ["cambio para mejor"], gaslighting: ["manipular", "hacer dudar de sí mismo"], ghosted: ["dejar de contestar", "desaparecer"], "for the win": ["lo mejor"],
+  app: ["aplicación", "app"], post: ["publicación", "publicar", "poste"], stream: ["transmitir", "arroyo", "corriente"], subscribe: ["suscribirse"], "binge-watch": ["ver de una sentada", "maratonear"], cliffhanger: ["final de suspenso"], "spoiler alert": ["ojo, que cuento el final"], loot: ["botín", "saquear"], glitch: ["falla", "error"], respawn: ["reaparecer"], "low battery": ["batería baja"],
+  "I'm tired": ["estoy cansado", "estoy cansada"],
+  "24/7": ["las 24 horas", "todo el tiempo"], "1st": ["primero"], "2nd": ["segundo"], "3rd": ["tercero"],
+  pull: ["jalar", "halar", "tirar"], breakfast: ["desayuno", "desayunar"],
+  throughout: ["durante todo", "por todo", "a lo largo de"], roommate: ["compañero de cuarto", "compañera de cuarto"], picky: ["quisquilloso", "exigente"], creep: ["persona rara", "asqueroso", "moverse despacio"], ex: ["ex"],
+  "right here": ["aquí mismo"], "since then": ["desde entonces"], "it turns out": ["resulta que"], "speaking of": ["hablando de"], "that being said": ["dicho esto"], "no matter how": ["no importa cómo", "por más que"], "in case you missed it": ["por si te lo perdiste"], "to be fair": ["siendo justos"], "fair enough": ["me parece justo", "está bien"], "my goodness": ["Dios mío"], "holy cow": ["no puede ser", "caramba"],
+  "oh boy": ["ay, Dios", "vaya"], "knock it off": ["ya basta", "deja eso"], "cut it out": ["ya basta", "deja eso"], "there's no way": ["es imposible", "de ninguna manera"], "that's insane": ["es una locura"], "that's hilarious": ["qué risa"], "I messed up": ["la embarré", "metí la pata"], "I'm sick of it": ["estoy harto de esto"], "I'm telling you": ["te lo digo en serio"], "once in a blue moon": ["muy de vez en cuando", "cada muerte de obispo"],
+  "under the weather": ["medio enfermo", "indispuesto"], "spill the beans": ["contar el secreto", "soltar la sopa"], "call it a day": ["dejarlo por hoy", "dar el día por terminado"], "cost an arm and a leg": ["costar un ojo de la cara"], "on the same page": ["de acuerdo", "en la misma onda"], "last straw": ["la gota que colmó el vaso", "el colmo"], "figure it out": ["resolverlo", "averiguarlo"], "work it out": ["resolverlo"],
+  "pick me up": ["recógeme"], "turn it up": ["súbele"], "throw it away": ["bótalo", "tíralo"], "take it back": ["devuélvelo", "retira lo dicho"], "crack up": ["morirse de risa"], "cut back on": ["reducir"], "get fired": ["que lo echen a uno", "ser despedido"], "get hurt": ["lastimarse"], "get paid": ["que le paguen a uno"], "get rid of it": ["deshazte de eso"], "go crazy": ["volverse loco", "enloquecerse"], "hang tight": ["espera un momento", "aguanta"],
+  "make fun": ["burlarse"], "pass by": ["pasar por"], "show around": ["mostrar el lugar"], "tear up": ["romper", "aguarse los ojos"], "awkward silence": ["silencio incómodo"],
+  "in this video": ["en este video"], "as you can see": ["como puedes ver"], "let me show you": ["déjame mostrarte"], "let's get into it": ["entremos en materia"], "make sure to": ["asegúrate de"], "leave a comment": ["deja un comentario"], "hit the like button": ["dale me gusta"], "subscribe to my channel": ["suscríbete a mi canal"], "don't forget to subscribe": ["no olvides suscribirte"], "thanks for watching": ["gracias por ver el video"],
+  "see you next time": ["nos vemos la próxima"],
+  "a long time ago": ["hace mucho tiempo"], "a piece of advice": ["un consejo"], "all over again": ["otra vez desde el principio"], "all over the world": ["por todo el mundo"], "along the way": ["por el camino"], "and so on": ["y así sucesivamente", "etcétera"], "any time soon": ["pronto", "dentro de poco"], "as expected": ["como se esperaba"], "at any time": ["en cualquier momento"], "away from home": ["lejos de casa"],
+  "beyond me": ["no lo entiendo"], "bring it on": ["que venga", "estoy listo"], "black and white": ["blanco y negro"], "by myself": ["solo", "yo solo"], "by the end of": ["para finales de", "al final de"], "close call": ["por poco", "casi"], "down the road": ["más adelante"], "even so": ["aun así"], "ever since": ["desde entonces"], "every other day": ["un día sí y otro no", "cada dos días"], "every now and then": ["de vez en cuando"],
+  "excuse my French": ["perdón por la grosería"], "feel better": ["sentirse mejor", "mejórate"], "feel free to": ["con toda confianza", "no dudes en"], "for a living": ["para ganarse la vida"], "for free": ["gratis"], "for instance": ["por ejemplo"], "for no reason": ["sin razón", "porque sí"], "from scratch": ["desde cero"], "from the bottom of my heart": ["de todo corazón"], "get used to": ["acostumbrarse a"], "get it over with": ["salir de eso"],
+  "give my regards": ["dar saludos"], "good enough": ["suficientemente bueno", "suficiente"], "hard to believe": ["difícil de creer"], "have a look": ["echar un vistazo", "mira"], "have a word with": ["hablar con"], "have breakfast": ["desayunar"], "hot dog": ["perro caliente"], "hold my beer": ["sostenme la cerveza"], "in advance": ["con anticipación", "por adelantado"], "in a way": ["en cierto modo"], "in the meantime": ["mientras tanto"],
+  "in the morning": ["por la mañana"], "if you don't mind": ["si no te molesta"],
+  "I beg your pardon": ["perdón", "¿cómo dijo?"], "I can tell": ["se nota", "me doy cuenta"], "I can't wait": ["no veo la hora", "me muero de ganas"], "I need a break": ["necesito un descanso"], "I need to talk to you": ["tengo que hablar contigo"], "I owe you one": ["te debo una"], "I was wondering": ["me preguntaba"], "I'll get it": ["yo contesto", "yo abro"], "I'm about to": ["estoy a punto de"], "I'm allergic to": ["soy alérgico a"],
+  "I'm from Colombia": ["soy de Colombia"], "I'm glad": ["me alegro"], "I'm into you": ["me gustas"], "I'm not in the mood": ["no tengo ganas", "no estoy de humor"], "I'm stuck": ["estoy atascado"], "I've been there": ["ya pasé por eso", "he estado ahí"], "been there": ["ya pasé por eso"], "hurry back": ["vuelve pronto"],
+  "is it okay if": ["¿está bien si…?"], "it depends on": ["depende de"], "it looks like": ["parece que"], "it was nice meeting you": ["fue un gusto conocerte"], "it's been a while": ["ha pasado un buen rato", "cuánto tiempo"], "it's gone": ["ya no está", "se acabó"], "it's just a joke": ["es solo una broma"], "it's so cute": ["qué lindo"], "it's weird": ["es raro"], "it's all good": ["todo bien"], "just a second": ["un segundo"],
+  "keep calm": ["mantén la calma"], "last but not least": ["por último, pero no menos importante"], "learn by heart": ["aprender de memoria"], "let me check": ["déjame revisar"], "let it be": ["déjalo así"], "let's make a deal": ["hagamos un trato"], "let's not talk about it": ["no hablemos de eso"], "look me in the eyes": ["mírame a los ojos"], "look who's here": ["mira quién llegó"], "little by little": ["poco a poco"],
+  "looks good": ["se ve bien"], "lose your mind": ["volverse loco"], "love it": ["me encanta"], "make noise": ["hacer ruido"], "mind your own business": ["métete en tus asuntos"], "my turn": ["me toca a mí", "mi turno"], "next door": ["al lado", "en la casa de al lado"], "next week": ["la próxima semana"], "nice work": ["buen trabajo"], "nice guy": ["buen tipo"], "no more": ["no más", "ya no"], "no need": ["no hace falta"],
+  "not a big fan": ["no me gusta mucho"], "not me": ["yo no"], "on my way": ["voy en camino"], "now what": ["¿y ahora qué?"], "on vacation": ["de vacaciones"], "on the table": ["sobre la mesa"], "on the phone": ["por teléfono", "al teléfono"], "only you": ["solo tú"], "part of me": ["una parte de mí"], "peace of mind": ["tranquilidad"], "pay attention": ["poner atención", "prestar atención"], "personal space": ["espacio personal"],
+  "pretty good": ["bastante bien", "muy bueno"], "pretty much": ["más o menos", "casi todo"], "quit it": ["ya basta", "deja eso"], "read my mind": ["leerme la mente"], "ready to go": ["listo para salir", "listo"],
+  "get up": ["levantarse", "pararse", "levántate"],
+  "how are you": ["¿cómo estás?", "¿qué tal?"],
   btw: ["por cierto", "a propósito"], brb: ["ya vuelvo"], omg: ["ay, Dios mío"], idk: ["no sé"], imo: ["en mi opinión"], tbh: ["la verdad", "para ser sincero"], ngl: ["la verdad", "no te voy a mentir"], lmao: ["me muero de risa", "jajaja"],
 });
 /** Dos palabras con la misma escritura: cada una con su sonido y lo que significa, primero la más oída. */
@@ -707,7 +802,9 @@ const TWINS: Record<string, [Reading, Reading]> = table({
   resume: [reading("/ɹɪˈzum/", "/ɹɪˈzjuːm/", "reanudar", "seguir"), reading("/ˈɹɛz.ə.meɪ/", "/ˈɹɛz.jʊ.meɪ/", "currículum", "hoja de vida")],
 });
 /** La fuente da varias sin decir cuál es la de cada lado, o solo la que se come las letras («yi»). */
-const BY_EAR: Record<string, { us?: string; uk?: string }> = table({ been: { uk: "/biːn/" }, "thank you": { uk: "/ˈθæŋk ˌjuː/" }, you: { us: "/ju/", uk: "/juː/" } });
+const BY_EAR: Record<string, { us?: string; uk?: string }> = table({
+  been: { uk: "/biːn/" }, "used to": { us: "/ˈjus.tə/", uk: "/ˈjuːs.tə/" }, "thank you": { uk: "/ˈθæŋk ˌjuː/" }, you: { us: "/ju/", uk: "/juː/" }, do: { us: "/du/", uk: "/duː/" }, thank: { us: "/θæŋk/", uk: "/θæŋk/" }, behind: { us: "/bɪˈhaɪnd/" }, either: { us: "/ˈiðɚ/" }, neither: { us: "/ˈniðɚ/" }, gentlemen: { us: "/ˈdʒɛn.təl.mɛn/", uk: "/ˈdʒɛn.təl.mɛn/" }, interesting: { us: "/ˈɪn.tɹə.stɪŋ/" }, absolutely: { uk: "/ˌæb.səˈluːt.li/" },
+});
 const WHO: Record<string, string[]> = {
   i: ["soy", "estoy", "he", "voy a", "había", "-ré («iré», «haré»)"], you: ["eres", "estás", "has", "vas a", "habías", "-rás («irás», «harás»)"], he: ["es", "está", "ha", "va a", "había", "-rá («irá», «hará»)"], we: ["somos", "estamos", "hemos", "vamos a", "habíamos", "-remos («iremos», «haremos»)"], they: ["son", "están", "han", "van a", "habían", "-rán («irán», «harán»)"],
 };
@@ -774,7 +871,8 @@ async function openPage(word: string, b: Budget): Promise<Page> {
 
 /** Cuánto dice una página por sí misma: 0 si no existe o solo remite a otra mayúscula («tv» → «TV»). */
 const weight = (p: Page) => (p.own.length || p.forms.length ? 99 : p.entries.flatMap((e) => e.senses).filter((s) => s.formOf?.toLowerCase() !== p.word.toLowerCase()).length);
-const onlyNames = (p: Page) => p.own.length > 0 && p.own.every((e) => e.senses.every((s) => /^(apellido|nombre (de pila|propio|personal)|hipocorístico)/i.test(s.text)));
+const PERSON = /^(apellido|nombre (de pila|propio|personal)|hipocorístico|diminutivo de)/i;
+const onlyNames = (p: Page) => p.own.length > 0 && p.own.every((e) => e.senses.every((s) => PERSON.test(s.text)));
 const small = (w: string) => w.toLowerCase().replace(/(?<![\p{L}'-])i(?=$|[ '])/gu, "I");
 const capital = (w: string) => w.split(" ").map((x, i) => (i && /^(of|the|and|in|on|to|a|an|for)$/.test(x) ? x : x[0].toUpperCase() + x.slice(1))).join(" ");
 const heard = async (w: string, b: Budget) => (await b.soon(getCounts("en")))?.get(w.toLowerCase()) ?? 0;
@@ -782,7 +880,7 @@ const heard = async (w: string, b: Budget) => (await b.soon(getCounts("en")))?.g
 /** Qué página corresponde a lo que se escribió: con otras mayúsculas, sin «to» ni «'s»… O la respuesta, si no es inglés o no existe. */
 async function findPage(input: string, low: string, b: Budget, sure: boolean, tags: Promise<Muse[] | undefined>): Promise<Page | Result> {
   // «dr», «ai»: al tocar una palabra de una frase se pierden las mayúsculas
-  const known = low in BY_HAND ? undefined : [capital(low), low.toUpperCase()].find((w) => w in BY_HAND);
+  const known = low in BY_HAND ? undefined : [capital(low), low.toUpperCase()].find((w) => w in BY_HAND) ?? (low.includes(" ") || written(low) === low ? undefined : written(low)); // «german» no es «primo carnal»
   if (known) return openPage(known, b);
   const typed = input === low || !/\p{Lu}/u.test(input) ? undefined : openPage(input, b);
   typed?.catch(() => {}); // si falla, se verá al esperarla
@@ -796,10 +894,10 @@ async function findPage(input: string, low: string, b: Budget, sure: boolean, ta
   const spanishSays = page.own.length || page.forms.length, none = !weight(page), senses = page.entries.flatMap((e) => e.senses);
   if (!spanishSays) {
     // Sin página en el Wikcionario español o es rara, o va con mayúsculas («english», «tv»), o no es inglés
-    const variant = senses.find((s) => s.formOf && s.formOf !== page.word && s.formOf.toLowerCase() === low)?.formOf;
-    const others = weight(page) <= 3 && /^[ -~]+$/.test(low) ? uniq([capital(low), variant ?? "", none && low.length < 6 ? low.toUpperCase() : ""]).filter((w) => w !== page.word) : [];
+    const variant = senses.find((s) => s.formOf && s.formOf !== page.word && s.formOf.toLowerCase() === low)?.formOf, name = !(low in BY_HAND) && !!(await b.soon(tags))?.[0]?.tags?.includes("prop");
+    const others = (name || weight(page) <= 3) && /^[ -~]+$/.test(low) ? uniq([capital(low), variant ?? "", none && low.length < 6 ? low.toUpperCase() : ""]).filter((w) => w !== page.word) : [];
     const [hit, ...found] = await Promise.all([fromSpanish(low, b), ...others.map(async (w) => (none || w === variant || (await b.soon(getRows(ES, w)))?.length ? openPage(w, b) : undefined))]);
-    const full = found.filter((p) => p !== undefined).filter(weight), proper = full.find((p) => p.own.length && (none || !onlyNames(p))) ?? full.find((p) => none || p.word === variant);
+    const full = found.filter((p) => p !== undefined).filter(weight), proper = full.find((p) => p.own.length && (none || name || !onlyNames(p))) ?? full.find((p) => none || p.word === variant);
     // «usa» es más USA que «él usa»; «casa» no es una sigla
     const english = none && proper && (proper.own.length || (!hit?.exact && proper.entries.some((e) => e.senses.some((s) => !s.formOf))));
     const rare = !!hit && !none && (await heard(low, b)) < 8;
@@ -865,9 +963,11 @@ export async function lookup(input: string, sure = false): Promise<Result> {
   // Datamuse no distingue mayúsculas: en «Polish» saldría «nail polish», y en «turkey», el país
   const twoCases = !!TWO_CASES[word.toLowerCase()] || isName;
   const company = !lemma && words.length === 1 && main && !twoCases && !/'|^\p{Lu}+$/u.test(word) ? getCompany(word, main) : [];
-  const base = lemma && (await b.soon(getRows(ES, lemma.word)));
+  const base = lemma && (await b.soon(getRows(ES, lemma.word))), baseEn = lemma && base && !base.length ? await b.soon(getRows(EN, lemma.word)) : [];
   // «run» es también el participio de «rin», que nadie usa
   if (own.length && !base?.length && !forms.some((f) => f.word === lemma?.word)) lemma = undefined;
+  // Lo puesto a mano («'til», «shoutout») se escribe así
+  if (lemma?.relation === "escritura incorrecta" && BY_HAND[word]) lemma = undefined;
   // «ran»: antes el pasado de «run» que la medida de hilo
   const isForm = (e: Entry) => Number(!!lemma && e.senses.some((s) => s.formOf === lemma!.word));
   entries.sort((x, y) => isForm(y) - isForm(x));
@@ -891,7 +991,7 @@ export async function lookup(input: string, sure = false): Promise<Result> {
     return top;
   });
   const spanishInOrder = spanish.map((e, i) => ({ e, at: i - 4 * proof[i] })).sort((a, b) => a.at - b.at).map((x) => x.e);
-  let meanings = translate(word, { entries, spanish, english: english ?? [], tags, lemma, base: base ?? [], used, lists: { es: usual, en: counts } });
+  let meanings = translate(word, { entries, spanish, english: english ?? [], tags, lemma, base: base ?? [], baseEn: baseEn ?? [], used, lists: { es: usual, en: counts } });
   // «eyes» es también «él mira», pero casi siempre «ojos»; «looks», al revés
   if (lemma?.relation === BOTH) lemma.relation = meanings[0]?.kind === "v" ? "tercera persona del singular" : "plural";
   // «eyes»: ojos; «bigger» no es «grande», sino «más grande»
@@ -900,9 +1000,12 @@ export async function lookup(input: string, sure = false): Promise<Result> {
   const common = /^\p{Ll}/u.test(word);
   const allWays = uniq(meanings.map((m) => (common && !/^Dios/.test(m.word) ? m.word[0].toLowerCase() + m.word.slice(1) : m.word)).filter(decent)), ours = allWays.filter((t) => !FAR.test(t));
   // «John» no es «Juan, Iván, Fulano»: basta con saber que es un nombre
-  const named = onlyNames(page) || (!own.length && /^\p{Lu}/u.test(word) && entries.some((e) => /given name|surname/.test(e.senses[0].def)));
+  const named = onlyNames(page) || (/^\p{Lu}/u.test(word) && (own.length ? !own.some((e) => e.pos === "adjetivo") && PERSON.test(own.find((e) => e.pos === "nombre propio")?.senses[0].text ?? "") : entries.some((e) => /given name|surname/.test(e.senses[0].def))));
   if (named) entries.sort((x, y) => Number(/name|proper/.test(y.pos)) - Number(/name|proper/.test(x.pos)));
-  const translations = named ? ["nombre propio"] : ours.length ? ours : allWays; // «os adoro» sobra si está «te adoro»
+  // «Comming» es lo mismo que «coming», con todo lo que allí se dice
+  const right = lemma?.relation === "escritura incorrecta" ? await lookup(lemma.word, true).catch(() => undefined) : undefined;
+  const translations = named ? ["nombre propio"] : right?.found ? right.data.translations : ours.length ? ours : allWays; // «os adoro» sobra si está «te adoro»
+  if (usual) heardHere(entries, english ?? [], allWays, usual, counts);
   const idioms = uniq(page.rows.flatMap((r) => (r.idioms ?? []).map((i) => i.word)));
   const expressions = twoCases ? idioms : rankExpressions(word, talk ?? [], { idioms, verb: entries.some((e) => e.pos === "verb"), pairs: said, counts });
   const companions = pickCompanions(word, main ?? "", (await b.soon(Promise.resolve(company))) ?? [], expressions, counts);
@@ -911,7 +1014,10 @@ export async function lookup(input: string, sure = false): Promise<Result> {
   const code = (pos: string) => CODES.find(([re]) => re.test(pos))?.[1], voiced = entries.filter((e) => e.us || e.uk);
   const first = voiced.find((e) => !lemma && code(e.pos) === meanings[0]?.kind) ?? voiced[0], alike = entries.filter((e) => same(e.us, first?.us) || same(e.uk, first?.uk)), backup = spanishIpa(page.rows);
   const both = TWINS[word];
-  const say = (a: "us" | "uk") => both?.[0][a] ?? BY_EAR[word]?.[a] ?? first?.[a] ?? alike.find((e) => e[a])?.[a] ?? pickIpa(backup, a, article.test(word)) ?? joinIpa(words, parts, a);
+  const say = (a: "us" | "uk") => {
+    const all = [first?.[a], ...alike.map((e) => e[a]), pickIpa(backup, a, article.test(word))].filter((x) => x !== undefined);
+    return both?.[0][a] ?? BY_EAR[word]?.[a] ?? all.find((x) => !evenly(x)) ?? joinIpa(words, parts, a) ?? all[0];
+  };
   // «starts» trae «stɑːts» sin decir que es británico: en EE. UU. la erre siempre suena
   const american = say("us"), us = american && /[aeiou]r(?![aeiouyr])/i.test(word) && !/[ɹɚɝ]/.test(american) ? undefined : american, uk = say("uk"), mine = [us, uk].flatMap((x) => (x ? [respell(x)] : []));
   const other = entries.flatMap((e) => [e.us, e.uk]).flatMap((x) => (x && !mine.includes(respell(x)) ? [respell(x)] : []));
@@ -940,19 +1046,22 @@ export async function lookup(input: string, sure = false): Promise<Result> {
   return {
     found: true, partial: b.partial,
     data: {
-      word, us, uk, audio, frequency, lemma, translations: both ? both.flatMap((x) => x.translations) : translations, twin, spanishToo: page.also, spanish: spanishInOrder.map(({ pos, senses }) => ({ pos, senses: senses.filter((s) => decent(s.text)) })).filter((e) => e.senses.length), entries, forms: shapes, expressions, companions, examples,
+      word, us, uk: us && uk /* sola no sirve: la página calcula la que toca */, audio, frequency, lemma, translations: both ? both.flatMap((x) => x.translations) : translations, twin, spanishToo: page.also, spanish: spanishInOrder.map(({ pos, senses }) => ({ pos, senses: senses.filter((s) => decent(s.text)) })).filter((e) => e.senses.length), entries, forms: shapes, expressions, companions, examples,
       sources: sources.flatMap(([yes, name, url]) => (yes ? [{ name, url }] : [])),
     },
   };
 }
 
-/** El AFI de una locución, palabra por palabra. Si ninguna lleva acento, recae en la última que no sea una preposición: «give ˈup», «break a ˈleg», «come ˈup with». */
+/** Las que en medio de una frase casi no suenan. */
+const LIGHT: Record<string, string> = table({ the: "ðə", a: "ə", an: "ən", of: "əv", and: "ənd" });
+/** El AFI de una locución, palabra por palabra. Si ninguna lleva acento, recae en la última que no sea una preposición ni un pronombre: «give ˈup», «break a ˈleg», «come ˈup with», «ˈget it». */
 function joinIpa(words: string[], rows: (Row[] | undefined)[] | undefined, accent: "us" | "uk"): string | undefined {
-  const all = rows?.map((r, i) => (TWINS[words[i]] ? TWINS[words[i]][0][accent].slice(1, -1) : words[i] === "the" ? "ðə" : words[i] === "a" ? "ə" : words[i] === "an" ? "ən" : pickIpa(spanishIpa(r ?? []), accent)?.slice(1, -1)));
+  const all = rows?.map((r, i) => (TWINS[words[i]]?.[0][accent].slice(1, -1) ?? LIGHT[words[i]] ?? pickIpa(spanishIpa(r ?? []), accent)?.slice(1, -1)));
   if (!all?.length || !all.every(Boolean)) return;
   const said = all.join(" ").replace(/ðə(?= ˈ?[ɪiʊuɛeəɜɝɚæʌɑɒɔao])/g, "ði");
+  const prep = /^(of|to|with|for|at|from|as)$/, who = /^(I|you|he|she|it|we|they|me|him|her|us|them)$/, end = words.length - 1, last = words.findLastIndex((w) => !prep.test(w));
   // Pero «where are you ˈfrom»
-  const last = words.findLastIndex((w) => !/^(of|to|with|for|at|from|as)$/.test(w)), strong = last < 0 || /^(i|you|he|she|it|we|they)$/.test(words[last]) ? words.length - 1 : last;
+  const at = last >= 0 && !who.test(words[last]) ? last : last === end ? words.findLastIndex((w) => !prep.test(w) && !who.test(w)) : end, strong = at < 0 ? end : at;
   return `/${/ˈ/.test(said) ? said : said.split(" ").map((x, i) => (i === strong ? `ˈ${x}` : x)).join(" ")}/`;
 }
 
@@ -968,10 +1077,10 @@ export function pluralize(w: string): string {
 }
 
 /** Traducciones, de la más usada a la menos. */
-function translate(word: string, d: { entries: Entry[]; spanish: Spanish[]; english: Row[]; tags: string[]; lemma?: Lemma; base: Row[]; used: Usage; lists: Lists }): Pick<Ranked, "word" | "kind" | "base">[] {
+function translate(word: string, d: { entries: Entry[]; spanish: Spanish[]; english: Row[]; tags: string[]; lemma?: Lemma; base: Row[]; /** De la inglesa, si la española no la trae */ baseEn: Row[]; used: Usage; lists: Lists }): Pick<Ranked, "word" | "kind" | "base">[] {
   // Lo puesto a mano ya está en orden
   const byHand = (list: string[], base = false) => list.map((word, i): Ranked => ({ word, score: 40 - i, place: 0, kind: "", base }));
-  const hand = BY_HAND[word] ?? (/^\p{Lu}{3,}$/u.test(word) ? BY_HAND[word.toLowerCase()] : undefined) ?? contraction(word);
+  const hand = BY_HAND[word] ?? (/^\p{Lu}{2,}$/u.test(word) ? BY_HAND[word.toLowerCase()] : undefined) ?? contraction(word);
   if (hand) return byHand(hand);
   const { lemma } = d, own = weigh(d.entries, d.spanish, d.english, d.tags, d.used, d.lists), degree = /ativo$/.test(lemma?.relation ?? "");
   let all = own;
@@ -981,9 +1090,9 @@ function translate(word: string, d: { entries: Entry[]; spanish: Spanish[]; engl
     // «places» son «lugares», no «poneres»: de lo puesto a mano también hay que saber qué es verbo o adjetivo
     const says = (re: RegExp) => new Set(from.filter((e) => re.test(e.pos)).flatMap((e) => e.senses.flatMap((s) => equivalents(s.text).map(plain)))), nouns = says(/^sust/), verbs = says(/^verb/), adjectives = says(/^adj/);
     const isA = (w: string) => (nouns.has(plain(w)) ? "n" : verbs.has(plain(w)) || /[aei]rse$/.test(w) ? "v" : adjectives.has(plain(w)) ? "adj" : "");
-    const hand = byHand(BY_HAND[lemma.word] ?? [], true).map((o) => ({ ...o, kind: isA(o.word) || (/^\p{L}+[aei]r$/u.test(o.word) ? "v" : "n") })), want = degree ? "adj" : verb ? "v" : lemma.relation === "plural" ? "n" : undefined, fits = hand.filter((o) => !want || o.kind === want);
+    const hand = byHand(BY_HAND[lemma.word] ?? [], true).map((o) => ({ ...o, kind: isA(o.word) || (/^\p{L}*[aei]r(?= |$)/u.test(o.word) ? "v" : "n") })), want = degree ? "adj" : verb ? "v" : lemma.relation === "plural" ? "n" : undefined, fits = hand.filter((o) => !want || o.kind === want);
     // «kidding» es de «kid», bromear, y lo puesto a mano de «kid» es solo «niño»: entonces manda el diccionario
-    const base = fits.length || (hand.length && !right.length) ? (fits.length ? fits : hand) : weigh([], right.length ? right : from, [], [], d.used, d.lists).map((o) => ({ ...o, base: true }));
+    const base = fits.length || (hand.length && !right.length) ? (fits.length ? fits : hand) : weigh([], right.length ? right : from, d.baseEn.filter((r) => !want || r.pos.startsWith(want)), [], d.used, d.lists).map((o) => ({ ...o, base: true }));
     // «closed» es antes «cerrado» que «cerrar»
     const less = own.length && d.tags[0] === "adj" ? base : own, merged = new Map<string, Ranked>();
     for (const o of [...base, ...own]) {
@@ -993,7 +1102,7 @@ function translate(word: string, d: { entries: Entry[]; spanish: Spanish[]; engl
     const top = Math.max(...[...merged.values()].map((o) => o.score));
     all = [...merged.values()].filter((o) => o.score >= top * 0.08);
   }
-  const list = best(all, /plural/.test(lemma?.relation ?? "")), [fake, partly] = FALSE_FRIENDS[word]?.[0].split(" (") ?? [];
+  const list = best(all, /plural/.test(lemma?.relation ?? "")), [fake, partly] = (FALSE_FRIENDS[word] ?? (lemma && FALSE_FRIENDS[lemma.word]))?.[0].split(" (") ?? [];
   // «advice» es «consejo»: el «aviso» de la fuente confunde. «Argumento (de una historia)» sí vale a veces: al final
   const good = list.filter((t) => t.word !== fake);
   return good.length ? [...good, ...(partly ? list.filter((t) => t.word === fake) : [])] : list;
@@ -1006,12 +1115,12 @@ async function fromSpanish(word: string, b: Budget, deep = true): Promise<{ span
   const [rows, near] = await Promise.all([b.soon(getRows(SPANISH, word)), deep && !/[áéíóúüñ]/.test(word) ? b.soon(getMuse(`sug?v=es&max=10&s=${enc(word)}`)) : []]);
   const seen = new Set<string>();
   const meanings = (rows ?? []).flatMap((r) => r.senses.flatMap((s) => {
-    // «muy»: «apocopic form of mucho; very»
-    const short = s.tags?.includes("apocopic") ? s.glosses?.at(-1)?.match(/(?:; |\(“)([^”]+)/)?.[1] : undefined;
+    // «muy»: «apocopic form of mucho; very»; «mayor»: «comparative degree of grande: bigger»
+    const short = s.glosses?.at(-1)?.match(s.tags?.includes("apocopic") ? /(?:; |\(“)([^”]+)/ : /^comparative degree of \p{L}+: (.+)/u)?.[1];
     let text = short ?? s.glosses?.at(-1) ?? "";
     while (/\([^()]*\)/.test(text)) text = text.replace(/\([^()]*\)/g, " "); // los hay anidados
     text = text.replace(/\s+/g, " ").replace(/(^|[,;] )to (?=\w)/g, "$1").replace(/ ([,;])/g, "$1").replace(/[.:,; ]+$/, "").trim();
-    if (!text || text.length > 60 || / \.\.\./.test(text) || RUDE.test(text) || /sexual|stripper/.test(text) || (s.tags?.some((t) => ELSEWHERE.test(t)) && !s.tags.some((t) => /colombia|latin-america/i.test(t))) || (!short && (s.form_of || s.alt_of)) || seen.has(text) || s.tags?.some((t) => (short ? /vulgar/ : /form-of|alt-of|vulgar|slang|obsolete|archaic|dated|rare|historical/).test(t))) return [];
+    if (!text || text.length > 60 || / \.\.\./.test(text) || RUDE.test(text) || /sexual|stripper/.test(text) || isLocal(s.tags) || (!short && (s.form_of || s.alt_of)) || seen.has(text) || s.tags?.some((t) => (short ? /vulgar/ : /form-of|alt-of|vulgar|slang|obsolete|archaic|dated|rare|historical/).test(t))) return [];
     seen.add(text);
     return [{ pos: POS_EN[r.pos] ?? r.pos, text }];
   }));
@@ -1061,7 +1170,7 @@ export async function phrases(word: string): Promise<{ list: Phrase[]; partial: 
     const own = readSpanish((await b.soon(getRows(ES, en))) ?? [], en).entries.flatMap((e) => e.senses).map((s) => s.text).filter((t) => t.length < 90);
     if (own.length) return own.slice(0, 2);
     const seen = new Set<string>(), key = (t: string) => plain(t).replace(/(?<=[aei]r)se(?= |$)/, "");
-    const usual = (t: string) => t.length > 2 && !RUDE_ES.test(t) && !seen.has(key(t)) && (!spanish || t.split(" ").every((w) => spanish.has(w.toLowerCase()))) && !!seen.add(key(t));
+    const usual = (t: string) => t.length > 2 && !RUDE_ES.test(t) && !SPAIN.test(t) && !seen.has(key(t)) && (!spanish || t.split(" ").every((w) => spanish.has(w.toLowerCase()))) && !!seen.add(key(t));
     return ((await b.soon(getRows(EN, en))) ?? []).flatMap(groupsOf).flatMap((g) => g.words.map((w) => w.word).filter(usual).slice(0, 2).join(", ") || []).slice(0, 3);
   };
   const next = async (at: number): Promise<void> => {
@@ -1093,21 +1202,23 @@ async function translated(text: string): Promise<string[]> {
 /** Una frase que no está en el diccionario: sin red, lo que se sabe de ella por las frases guardadas. */
 async function phrasePage(text: string, counts?: Counts): Promise<Result> {
   const word = titled(text), [same, more] = await Promise.all([translated(text), around(text, counts)]);
-  const translations = BY_HAND[small(cleanWord(text) ?? "")] ?? same, examples = pickExamples(more, [], 6);
+  const translations = BY_HAND[small(cleanWord(text) ?? text)] ?? same, examples = pickExamples(more, [], 6);
   const data: WordData = { word, phrase: true, audio: [], translations, spanish: [], entries: [], expressions: [], companions: [], examples, sources: same.length || examples.length ? [{ name: "Tatoeba", url: "https://tatoeba.org" }] : [] };
   return { found: true, data };
 }
 /** ¿Tiene página propia? undefined: no se supo a tiempo. */
 async function hasPage(low: string): Promise<boolean | undefined> {
   const bare = low.replace(/^(to|an?|the) /, "");
-  if (isListed(low) || isListed(bare) || BY_HAND[low] || BY_HAND[capital(low)]) return true;
-  if (low.split(" ").length > 6 || SAYS.test(low.split(" ")[0])) return false;
-  if (bare !== low && !bare.includes(" ")) return true; // «to run», «the house»
+  if (isListed(low) || isListed(bare) || BY_HAND[capital(low)]) return true;
+  if (!BY_HAND[low]) {
+    if (low.split(" ").length > 6 || SAYS.test(low.split(" ")[0])) return false;
+    if (bare !== low && !bare.includes(" ")) return true; // «to run», «the house»
+  } else if (!SAYS.test(low.split(" ")[0])) return true;
   const all = await within(Promise.all([getRows(EN, low), getRows(ES, low), getRows(EN, capital(low))]), 1000);
   return all?.some((r) => r?.length) ? true : all?.every((r) => r) ? false : undefined;
 }
-/** Sin el apóstrofo, como se escribe de prisa lo que se oyó: «cant», «hes», «whats». Las que son otra palabra («its», «were», «well», «ill») se quedan. */
-const CLIPPED = /(?<![\p{L}'])(?:(?:ai|are|ca|could|did|does|do|had|has|have|is|must|need|should|was|were|wo|would)n(?=t)|i(?=m|ve)|(?:you|they)(?=re|ve|ll)|we(?=ve)|y(?=all)|(?:he|she|that|what|there|here|where|who|how)(?=s))(?=(?:t|m|re|ve|ll|all|s)(?![\p{L}']))/giu;
+/** Sin el apóstrofo, como se escribe de prisa lo que se oyó: «cant», «hes», «whats». Las que son otra palabra («its», «were», «well», «ill») se quedan, salvo «its ok». */
+const CLIPPED = /(?<![\p{L}'])(?:(?:ai|are|ca|could|did|does|do|had|has|have|is|must|need|should|was|were|wo|would)n(?=t)|i(?=m|ve)|(?:you|they)(?=re|ve|ll|d)|(?:it|that|there)(?=ll)|we(?=ve)|y(?=all)|(?:he|she|that|what|there|here|when|where|who|how)(?=s)|(?<=^\s*)it(?=s (?:ok|okay|fine|good|great|cool|true|late|cold|hot|raining|time|over|up|not|me|my|your|a|an|the|all|just|too|so|been|going|gonna|about|like|nothing|no)(?!\p{L})))(?=(?:t|m|re|ve|ll|all|s|d)(?![\p{L}']))/giu;
 /** Lo escrito en la caja: palabra, expresión o frase corta. undefined si no es ninguna. */
 export async function search(input: string | null, sure = false): Promise<Result | undefined> {
   const raw = input?.replace(/[’‘`´]/g, "'").replace(/\.{2,}/g, "…").replace(CLIPPED, "$&'").replace(/^\s*lets (?=\p{L})/iu, "let's "), text = cleanPhrase(raw) ?? raw?.match(/^\s*(\d+(?:[/:-]\d+|%))\s*$/)?.[1], word = cleanWord(raw);
@@ -1143,12 +1254,12 @@ export async function search(input: string | null, sure = false): Promise<Result
 
 /** Una sola frase de hasta 9 palabras y 80 caracteres, con sus comas y números. */
 export function cleanPhrase(input: string | null | undefined): string | undefined {
-  const s = (input ?? "").normalize("NFC").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").replace(/[’‘`´]/g, "'").replace(/[\s()[\]]+/g, " ").replace(/^[\s"“”«»\-–—,;:.]+|[\s"“”«»\-–—,;:]+$/g, "");
+  const s = (input ?? "").normalize("NFC").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").replace(/[’‘`´]/g, "'").replace(/[\s()[\]]+/g, " ").replace(/^[\s"“”«»\-–—,;:.…]+|[\s"“”«»\-–—,;:…]+$/g, "");
   return s.length <= 80 && s.split(" ").length <= 9 && /\p{L}/u.test(s) && !/[<>{}\\|^~=_*#@\n]|https?:/.test(s) ? s : undefined;
 }
 /** Normaliza lo que escribe la persona; undefined si no parece una palabra. */
 export function cleanWord(input: string | null | undefined): string | undefined {
   const w = (input ?? "").normalize("NFC").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").replace(/[’‘`´]/g, "'").replace(/[\u2010-\u2015]/g, "-")
-    .replace(/^[\s"“”«»¿¡(\[-]+|[\s"“”«»?!,;:…)\]-]+$/g, "").replace(/\s+/g, " ").replace(/^'(.+)'$/, "$1").replace(/^([^.]*)\.$/, "$1");
+    .replace(/^[\s"“”«»¿¡(\[…-]+|[\s"“”«»?!,;:…)\]-]+$/g, "").replace(/\s+/g, " ").replace(/^'(.+)'$/, "$1").replace(/^([^.]*)\.$/, "$1");
   return w.length <= 40 && /^'?\p{L}[\p{L}' .-]*$/u.test(w) ? w : undefined;
 }

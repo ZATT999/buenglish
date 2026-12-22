@@ -10,7 +10,7 @@ const say = (s: string) => likelier(s, EN, ES);
 const all = (f: (s: string) => Lang | undefined, want: Lang | undefined, texts: string[]) => { for (const t of texts) assert.equal(f(t), want, t); };
 
 test("lo evidente se decide en la página, con o sin tildes y en mayúsculas", () => {
-  all(languageOf, "es", ["qué más", "que mas", "parce", "hágale", "hagale", "me da pena", "chévere", "no manches", "quiero hacer un meeting", "COMO ESTAS", "tengo hambre", "me gusta", "vamos a comer", "cancion", "Me equivoqué", "¿listo?"]);
+  all(languageOf, "es", ["qué más", "que mas", "parce", "hágale", "hagale", "me da pena", "chévere", "no manches", "quiero hacer un meeting", "COMO ESTAS", "tengo hambre", "me gusta", "vamos a comer", "cancion", "Me equivoqué", "¿listo?", "chuspa", "rumbear"]);
   all(languageOf, "en", ["gonna", "lemme", "what's up", "whats up", "no way", "come on", "me too", "hot sexy", "I LOVE YOU", "give me the pan", "I love Los Angeles", "y’all", "meeting"]);
 });
 test("lo que no es evidente queda para el servidor", () => all(languageOf, undefined, ["", "123", "red", "once", "hotel", "no", "son", "come", "he", "pan", "fiancé", "cliché", "André", "pared", "toothpaste"]));

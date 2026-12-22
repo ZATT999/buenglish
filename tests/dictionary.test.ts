@@ -7,7 +7,7 @@ import { bank, savedSentences } from "../lib/sentence-bank.ts";
 registerHooks({
   resolve: (s, c, next) => (s === "next/server" ? { url: "data:text/javascript,export const after = (f) => void f()", shortCircuit: true } : next(s.startsWith("@/") ? new URL(`../${s.slice(2)}.ts`, import.meta.url).href : s, c)),
 });
-const { accentOf, audioUrl, cleanGloss, cleanPhrase, cleanTranslation, equivalents, lemmaOf, FAR, lookup, phrases, pickAudio, pickExamples, pluralize, rankExpressions, rankTranslations, readSpanish, RUDE_ES, search, seenAs, SourceDown, tatoeba } = await import("../lib/dictionary.ts");
+const { accentOf, audioUrl, cleanGloss, cleanPhrase, cleanTranslation, equivalents, lemmaOf, FAR, heardHere, lookup, phrases, pickAudio, pickExamples, pluralize, rankExpressions, rankTranslations, readSpanish, RUDE_ES, search, seenAs, SourceDown, tatoeba } = await import("../lib/dictionary.ts");
 const { asGloss, isSaying } = await import("../lib/labels.ts");
 const { asSought } = await import("../lib/language.ts");
 const { buildTips } = await import("../lib/tips.ts");
@@ -33,7 +33,7 @@ beforeEach(() => {
     if (url.includes("datamuse")) return say(net.muse?.[last], () => Response.json([]));
     if (url.includes("tatoeba")) return typeof net.pairs === "number" ? new Response("", { status: net.pairs }) : Response.json({ data: (net.pairs ?? []).map(([text, es]) => ({ text, translations: [{ text: es, is_direct: true }] })) });
     // La lista se guarda en memoria: es la misma para todas las pruebas
-    return new Response(url.includes("/en/") ? "run 200000\nrunning 60000\nthought 300000\nout 900000\nhouse 90000\ncorner 9000\ndo 3000000\ndoe 400\nenglish 30000\nbreak 90000\nleg 30000\nso 5000000\nfar 200000" : "correr 9000\nniño 90000\ncabrito 200\nlograr 9000\nsalir 90000\ngrande 105000");
+    return new Response(url.includes("/en/") ? "run 200000\nrunning 60000\nthought 300000\nout 900000\nhouse 90000\ncorner 9000\ndo 3000000\ndoe 400\nenglish 30000\nbreak 90000\nleg 30000\nso 5000000\nfar 200000\ni 20000000\nam 700000\nsorry 800000\nsick 90000" : "correr 9000\nniño 90000\ncabrito 200\nlograr 9000\nsalir 90000\ngrande 105000");
   }) as typeof fetch;
 });
 
@@ -180,6 +180,17 @@ test("lema: ni inventado ni ajeno", () => {
   assert.deepEqual(lemmaOf("wich", [], [], entries("Alternative spelling of wych.", "Misspelling of which."), (w) => (w === "which" ? 800 : 0)), { word: "which", relation: "escritura incorrecta" });
   assert.deepEqual(lemmaOf("rock 'n' roll", [], [], entries("Alternative spelling of rock and roll.")), { word: "rock and roll", relation: "variante" });
   assert.deepEqual(lemmaOf("went", [], [{ word: "go", relation: "pasado simple" }], []), { word: "go", relation: "pasado simple" });
+  // La española dice que «sat» es de «sit» y que «woken», de «woke»; «sank» no es participio y «hurdle» no es «hurtle» mal escrito
+  const heard = (w: string) => ({ sit: 90, wake: 100, woke: 20, drink: 90, hurdle: 2, learn: 90 })[w] ?? 0, us = (def: string, ...labels: string[]) => { const [e] = entries(def); e.senses[0].labels = labels as never[]; return e; };
+  assert.deepEqual(lemmaOf("sat", [], [{ word: "sit", relation: "pasado simple" }, { word: "sit", relation: "participio" }], entries("Abbreviation of satellite.", "simple past and past participle of sit"), heard), { word: "sit", relation: "pasado y participio" });
+  assert.equal(lemmaOf("woken", [], [{ word: "woke", relation: "participio" }], entries("past participle of wake"), heard)?.word, "wake");
+  assert.equal(lemmaOf("sank", [], [{ word: "sink", relation: "pasado simple" }, { word: "sink", relation: "participio" }], entries("simple past of sink"))?.relation, "pasado simple");
+  const own = [{ pos: "adjetivo", senses: [{ text: "borracho", labels: [] }], sounds: [] }];
+  assert.equal(lemmaOf("drunk", own, [{ word: "drink", relation: "participio" }], [us("past participle of drink"), us("simple past of drink", "Southern US")], heard)?.relation, "participio");
+  assert.equal(lemmaOf("learned", own, [{ word: "learn", relation: "pasado simple" }], [us("simple past and past participle of learn", "Canada", "US", "New Zealand and dialectal English")], heard)?.relation, "pasado y participio");
+  assert.equal(lemmaOf("hurdle", [], [], entries("A barrier.", "To jump.", "Misspelling of hurtle."), heard), undefined);
+  assert.equal(lemmaOf("throw up", [], [], entries("To vomit.", "Misspelling of throwup.")), undefined);
+  assert.deepEqual([lemmaOf("lay off", [], [], entries("simple past of lie off")), lemmaOf("there is", [], [], entries("third-person singular simple present indicative of there be"))], [undefined, undefined]);
   assert.deepEqual(lemmaOf("runs", [], [{ word: "run", relation: "plural" }, { word: "run", relation: "tercera persona del singular" }], []), { word: "run", relation: "plural y tercera persona" });
 });
 test("nadie aprende «I have saw»: un participio que la fuente da por mal dicho no cuenta", async () => {
@@ -198,7 +209,7 @@ test("nadie aprende «I have saw»: un participio que la fuente da por mal dicho
 test("«arms» son brazos y «works», trabaja: lo deciden las frases", async () => {
   const both = (w: string) => [row("Sustantivo", ["Otra cosa."]), row("Forma sustantiva", [`Forma del plural de ${w}.`]), row("Forma verbal", [`Tercera persona del singular (he, she, it) del presente simple del verbo (to) ${w}.`])];
   net = {
-    es: { arms: both("arm"), arm: [row("Sustantivo", ["Brazo."]), row("Verbo", ["Armar."])], works: both("work"), work: [row("Sustantivo", ["Trabajo."]), row("Verbo", ["Trabajar."])], kidding: [row("Forma verbal", ["Bromeando, participio presente del verbo kid."])], kid: [row("Verbo", ["Bromear."]), row("Sustantivo", ["Niño."])] },
+    es: { arms: both("arm"), arm: [row("Sustantivo", ["Brazo."]), row("Verbo", ["Armar."])], works: both("work"), work: [row("Sustantivo", ["Trabajo."]), row("Verbo", ["Trabajar."])], kidded: [row("Forma verbal", ["Pasado simple del verbo (to) kid."])], kid: [row("Verbo", ["Bromear."]), row("Sustantivo", ["Niño."])] },
     pairs: ["Abre los brazos.", "Cruzó los brazos.", "Tiene los brazos largos.", "Me duelen los brazos.", "Sus brazos son fuertes."].map((es) => ["Her arms are long.", es]),
   };
   assert.deepEqual([(await data("arms")).lemma?.relation, (await data("arms")).translations[0]], ["plural", "brazos"]);
@@ -206,21 +217,31 @@ test("«arms» son brazos y «works», trabaja: lo deciden las frases", async ()
   net.pairs = ["Él trabaja mucho.", "Ella trabaja aquí.", "Mi papá trabaja lejos.", "Trabaja de noche.", "No trabaja hoy."].map((es) => ["He works a lot.", es]);
   assert.deepEqual([(await data("works")).lemma?.relation, (await data("works")).translations[0]], ["tercera persona del singular", "trabajar"]);
   net.pairs = [];
-  assert.equal((await data("kidding")).translations[0], "bromear"); // y no «niño», que es lo puesto a mano de «kid»
+  assert.equal((await data("kidded")).translations[0], "bromear"); // y no «niño», que es lo puesto a mano de «kid»
 });
 test("un nombre es un nombre", async () => {
   const john = (word: string, pos: string, def: string) => free(word, { partOfSpeech: pos, senses: [{ definition: def }] });
   net = { free: { john: john("john", "noun", "A toilet."), John: john("John", "proper noun", "A male given name."), Ken: john("Ken", "proper noun", "A male given name.") }, es: { john: [row("Sustantivo", ["Lavabo, cuarto de baño."])], John: [row("Sustantivo propio", ["Nombre de pila de varón, equivalente del español Juan."])] }, muse: { "words?sp=john&md=fp&max=1": [{ word: "john", score: 1, tags: ["n", "prop", "f:174"] }] } };
-  assert.deepEqual([(await data("John")).word, (await data("John")).translations, (await data("john")).translations[0]], ["John", ["nombre propio"], "lavabo"]);
+  assert.deepEqual([(await data("John")).word, (await data("John")).translations, (await data("john")).translations[0]], ["John", ["nombre propio"], "baño"]);
   assert.deepEqual((await data("Ken")).translations, ["nombre propio"]);
+  // En minúscula, si es más nombre que otra cosa y nadie la traduce; «french» no es un verbo, y «Frank» es un nombre aunque también sea un pueblo
+  net = {
+    free: { joe: john("joe", "noun", "Coffee."), Joe: john("Joe", "proper noun", "A male given name."), french: john("french", "verb", "To trim meat."), French: john("French", "adjective", "Of France."), Frank: john("Frank", "noun", "One of a people.") },
+    es: { Joe: [row("Sustantivo propio", ["Nombre de pila de varón."])], French: [row("Adjetivo", ["Francés."]), row("Sustantivo propio", ["Apellido."])], Frank: [row("Sustantivo", ["Franco, es decir, de los francos."]), row("Sustantivo propio", ["Nombre de pila de varón."])] },
+    muse: { "words?sp=joe&md=fp&max=1": [{ word: "joe", score: 1, tags: ["n", "prop"] }] },
+  };
+  for (const [w, to, es] of [["joe", "Joe", "nombre propio"], ["french", "French", "francés"], ["Frank", "Frank", "nombre propio"]]) assert.deepEqual([(await data(w)).word, (await data(w)).translations], [to, [es]], w);
   // Dentro de una frase: la mayúscula dice que es un nombre, salvo en la que la abre
   assert.deepEqual([["May", false], ["May", true], ["Tom", true], ["I'm", true], ["Come", true]].map(([w, opens]) => asSought(w as string, opens as boolean)), ["May", "may", "Tom", "I'm", "come"]);
-  assert.deepEqual([asGloss("Peter ama a Jane.", "Peter loves Jane."), asGloss("No hay problema.", "No problem."), asGloss("¡Dios mío!", "Oh my God!"), asGloss("¿Cómo te va?", "How are you?")], ["Peter ama a Jane", "no hay problema", "¡Dios mío!", "¿cómo te va?"]);
+  assert.deepEqual([asGloss("Peter ama a Jane.", "Peter loves Jane."), asGloss("No hay problema.", "No problem."), asGloss("¡Dios mío!", "Oh my God!"), asGloss("¿Cómo te va?", "How are you?"), asGloss("OK, vale.", "All right, then."), asGloss("EE. UU.", "The States")], ["Peter ama a Jane", "no hay problema", "¡Dios mío!", "¿cómo te va?", "OK, vale", "EE. UU."]);
 });
 test("cómo suena una expresión: la preposición del final no lleva la fuerza, y «my» no es «mi»", async () => {
   const says = (w: string, ...s: [string, string?][]) => ({ [w]: [row("X", ["Algo."], { sounds: s.map(([ipa, tag]) => ({ ipa, ...(tag && { raw_tags: [tag] }) })) })] });
-  net = { es: { ...says("come", ["/kʌm/"]), ...says("up", ["/ʌp/"]), ...says("with", ["/wɪð/"]), ...says("my", ["/maɪ/", "tónica"], ["/mɪ/", "átona, Reino Unido"]), ...says("bad", ["/bæd/"]), ...says("minute", ["/maɪˈnjuːt/", "Reino Unido"]), ...says("where", ["/wɛə/"]), ...says("you", ["/juː/"]), ...says("from", ["/fɹɒm/"]), "come up with": [row("Locución", ["Idear."])], "my bad": [row("Locución", ["Culpa mía."])], "bad minute": [row("Locución", ["Mal rato."])], "where you from": [row("Locución", ["De dónde."])] } };
+  net = { es: { ...says("come", ["/kʌm/"]), ...says("up", ["/ʌp/"]), ...says("with", ["/wɪð/"]), ...says("my", ["/maɪ/", "tónica"], ["/mɪ/", "átona, Reino Unido"]), ...says("bad", ["/bæd/"]), ...says("minute", ["/maɪˈnjuːt/", "Reino Unido"]), ...says("where", ["/wɛə/", "Reino Unido"], ["/wɛ˞˞/", "EE. UU."]), ...says("you", ["/juː/"]), ...says("from", ["/fɹɒm/", "Reino Unido"], ["/fɹʌm/", "EE. UU."]), ...says("get", ["/ɡɛt/"]), ...says("rid", ["/ɹɪd/"]), ...says("it", ["/ɪt/"]), ...says("job", ["/dʒɒb/", "Reino Unido"]), "get rid of": [row("Locución", ["Deshacerse de."])], "get it": [row("Locución", ["Entender."])], "bad job": [row("Locución", ["Chapuza."])], "come up with": [row("Locución", ["Idear."])], "my bad": [row("Locución", ["Culpa mía."])], "bad minute": [row("Locución", ["Mal rato."])], "where you from": [row("Locución", ["De dónde."])] } };
   assert.deepEqual([(await data("come up with")).uk, (await data("my bad")).uk, (await data("bad minute")).uk, (await data("where you from")).uk], ["/kʌm ˈʌp wɪð/", "/maɪ ˈbæd/", "/bæd ˈmɪn.ɪt/", "/wɛə juː ˈfɹɒm/"]);
+  assert.deepEqual([(await data("where you from")).us, (await data("get rid of")).us, (await data("get it")).us], ["/wɛɹ juː ˈfɹʌm/", "/ɡɛt ˈɹɪd əv/", "/ˈɡɛt ɪt/"]);
+  // Solo la británica: ninguna, y la página calcula la que toca
+  assert.deepEqual([(await data("bad job")).us, (await data("bad job")).uk], [undefined, undefined]);
 });
 test("mayúsculas y apóstrofos", async () => {
   const noun = (word: string, def: string) => free(word, { partOfSpeech: "noun", senses: [{ definition: def }] });
@@ -270,13 +291,15 @@ test("una frase que no está en el diccionario tiene ficha, y al instante", asyn
 });
 test("como se escribe de prisa: sin apóstrofo, con puntos suspensivos o con números", async () => {
   const word = async (w: string) => { const r = await search(w, true); return r?.found ? r.data.word : r && "sin ficha"; };
-  net = { free: Object.fromEntries(["can't", "won't", "he's", "what's", "I'm", "its", "were", "wait"].map((w) => [w, free(w, { partOfSpeech: "verb", senses: [{ definition: "Something." }] })])) };
-  for (const [from, to] of [["cant", "can't"], ["wont", "won't"], ["hes", "he's"], ["whats", "what's"], ["im", "I'm"], ["its", "its"], ["were", "were"], ["wait...", "wait"], ["im down", "I'm down"], ["lets do it", "let's do it"], ["24/7", "24/7"], ["100%", "100%"], ["1st", "1st"], ["123", undefined]]) assert.equal(await word(from!), to, from);
+  net = { free: Object.fromEntries(["can't", "won't", "he's", "what's", "I'm", "its", "were", "wait", "you'd"].map((w) => [w, free(w, { partOfSpeech: "verb", senses: [{ definition: "Something." }] })])) };
+  for (const [from, to] of [["cant", "can't"], ["wont", "won't"], ["hes", "he's"], ["whats", "what's"], ["im", "I'm"], ["its", "its"], ["were", "were"], ["wait...", "wait"], ["im down", "I'm down"], ["lets do it", "let's do it"], ["youd", "you'd"], ["its ok", "it's ok"], ["its color", "its color"], ["...and then", "and then"], ["…wait", "wait"], ["24/7", "24/7"], ["100%", "100%"], ["1st", "1st"], ["123", undefined]]) assert.equal(await word(from!), to, from);
 });
 test("una expresión puesta a mano la enseña, aunque no tenga página", async () => {
   net = { free: { "run out": free("run out", { partOfSpeech: "verb", pronunciations: [ipa("/ɹʌn ˈaʊt/")], senses: [{ definition: "To use up." }] }) }, es: { "run out": [row("Locución verbal", ["Agotarse."])] } };
   const of = async (w: string) => { const r = await search(w); assert.ok(r?.found, w); return r.data; };
   assert.deepEqual([(await of("a lot of")).translations, (await of("supposed to")).translations], [["mucho", "muchos"], ["se supone que"]]);
+  // Las que empiezan como una frase cualquiera, también
+  assert.deepEqual([(await of("what if")).translations, (await of("there is")).translations], [["¿y si…?"], ["hay"]]);
   const d = await of("run out of");
   assert.deepEqual([d.word, d.translations, d.us, d.entries.length], ["run out of", ["quedarse sin"], undefined, 1]); // no la de «run out», que suena distinto
 });
@@ -286,8 +309,8 @@ test("primero lo que se dice aquí y de verdad", async () => {
   net = { es: { "so far": [row("Locución adverbial", ["Hasta ahora."])], "hurry up": [row("Locución verbal", ["Apurarse."])] } };
   assert.equal((await of("so far"))[0], "hasta ahora"); // «¡Qué lejos!» también es «so far», pero casi nunca
   for (const w of ["hurry up", "come here", "help me", "tell me", "wait for me"]) assert.ok((await of(w)).length && !(await of(w)).some((t) => FAR.test(t)), `${w}: ${await of(w)}`);
-  for (const t of ["daos prisa", "cuidaos", "ayudadme", "venid aquí", "sentate", "decime", "seguime"]) assert.ok(FAR.test(t), t);
-  for (const t of ["ciudad", "date prisa", "ayúdame", "siéntate", "caos", "chocolate", "la pared", "verdad", "cansados", "dime"]) assert.ok(!FAR.test(t), t);
+  for (const t of ["daos prisa", "cuidaos", "ayudadme", "venid aquí", "sentate", "decime", "seguime", "volvé", "metete", "ponéoslo"]) assert.ok(FAR.test(t), t);
+  for (const t of ["ciudad", "date prisa", "ayúdame", "siéntate", "caos", "chocolate", "la pared", "verdad", "cansados", "dime", "papás", "comete un error"]) assert.ok(!FAR.test(t), t);
 });
 test("qué se explica como una frase entera", () => {
   const d = (word: string, ...pos: string[]) => ({ word, entries: pos.map((p) => ({ pos: p })) }) as Parameters<typeof isSaying>[0];
@@ -325,6 +348,26 @@ test("sin frases, va delante la traducción que más se oye", () => {
   const goat = [{ pos: "sustantivo", senses: [{ text: "cabrito, chivo", labels: [] }, { text: "niño, chico", labels: [] }] }];
   assert.equal(rankTranslations([], goat, [], ["n"], [], new Map([["niño", 200], ["cabrito", 0.5], ["chivo", 1], ["chico", 150]]))[0], "niño");
 });
+test("lo que en Colombia se dice de otro modo va detrás, y un falso amigo no vuelve con una de sus formas", async () => {
+  net = {
+    es: { plum: [row("Sustantivo", ["Melocotón.", "Durazno."])], attended: [row("Forma verbal", ["Pasado simple del verbo (to) attend."])], attend: [row("Verbo", ["Atender.", "Asistir."])] },
+    free: { swam: free("swam", { partOfSpeech: "verb", senses: [{ definition: "simple past of swim" }] }), yikes: free("yikes", { partOfSpeech: "interjection", senses: [{ definition: "Expression of shock." }] }), wyx: free("wyx", { partOfSpeech: "phrase", senses: [{ definition: "Initialism of what (are) you xeroxing." }] }) },
+    en: { swim: [{ pos: "noun", senses: [], translations: [{ code: "es", word: "baño", sense: "act" }] }, { pos: "verb", senses: [], translations: [{ code: "es", word: "nadar", sense: "move" }] }], yikes: [{ pos: "noun", senses: [], translations: [{ code: "es", word: "susto", sense: "x" }] }, { pos: "intj", senses: [], translations: [{ code: "es", word: "caray", sense: "shock" }] }] },
+    muse: { "words?sp=yikes&md=fp&max=1": [{ word: "yikes", score: 1, tags: ["n"] }] },
+  };
+  assert.deepEqual((await data("plum")).translations, ["durazno", "melocotón"]);
+  assert.deepEqual((await data("attended")).translations, ["asistir"]);
+  // «Swim» no está en la española: lo que significa sale de la inglesa, y solo lo del verbo
+  assert.deepEqual([(await data("swam")).lemma?.word, (await data("swam")).translations], ["swim", ["nadar"]]);
+  assert.ok((await data("yikes")).translations.includes("caray")); // la inglesa las llama «intj»
+  assert.equal((await data("wyx")).lemma, undefined); // no es la sigla de «what»
+});
+test("de cada acepción, lo que se oye aquí: «good» no es «fetén» ni «nice», «paja»", () => {
+  const sense = (...es: string[]) => ({ def: "x", labels: [], old: false, examples: [], es, children: [] }), senses = [sense("fetén"), sense("paja", "nais", "genial", "piola"), sense("agradable", "lindo"), sense("jugo", "zumo")];
+  const entries = [{ pos: "adjective", forms: [], synonyms: [], antonyms: [], senses: [senses[0], { ...senses[1], children: senses.slice(2) }] }], rows = [{ pos: "adj", senses: [], translations: [{ code: "es", word: "paja", tags: ["Peru"] }] }];
+  heardHere(entries, rows, ["lindo", "amable"], new Map([["genial", 350], ["paja", 70], ["agradable", 60], ["lindo", 90], ["jugo", 40], ["zumo", 20]]), new Map([["nice", 900]]));
+  assert.deepEqual([entries[0].senses[0].es, entries[0].senses[1].es, ...entries[0].senses[1].children.map((c) => c.es)], [[], ["genial"], ["lindo", "agradable"], ["jugo"]]);
+});
 test("lo puesto a mano también vale para las formas, sin mezclar categorías", async () => {
   net = { es: { places: [row("Forma sustantiva", ["Forma del plural de place."])], place: [row("Sustantivo", ["Lugar, sitio."]), row("Verbo", ["Poner, colocar."])] } };
   assert.deepEqual((await data("places")).translations, ["lugares", "sitios"]);
@@ -338,6 +381,13 @@ test("mal escrita: sugiere la más parecida que se oye", async () => {
   assert.deepEqual(await got("runing"), ["running"]); // no «rune», que nadie busca
   assert.deepEqual(await got("asdfgh"), []);
   assert.deepEqual(await got("huose"), ["house"]); // a una tecla de una muy oída, aunque Datamuse no la adivine
+});
+test("mal escrita, pero conocida: trae lo mismo que la correcta", async () => {
+  net = {
+    free: { comming: free("comming", { partOfSpeech: "verb", senses: [{ definition: "Misspelling of coming." }] }), coming: free("coming", { partOfSpeech: "verb", senses: [{ definition: "present participle of come" }] }) },
+    es: { coming: [row("Sustantivo", ["Llegada."]), row("Forma verbal", ["Participio presente del verbo (to) come."])], come: [row("Verbo", ["Venir."])] },
+  };
+  assert.deepEqual([(await data("comming")).lemma, (await data("comming")).translations], [{ word: "coming", relation: "escritura incorrecta" }, ["venir", "llegada"]]);
 });
 test("«constructor» es una palabra como cualquier otra", async () => {
   net = { free: { constructor: free("constructor", { partOfSpeech: "noun", senses: [{ definition: "A builder." }] }) }, es: { constructor: [row("Sustantivo", ["Constructor."])] } };
@@ -392,17 +442,17 @@ test("Tatoeba caída: solo la primera palabra espera", async () => {
 });
 test("expresiones con su significado", async () => {
   net = {
-    free: { run: RUN }, es: { run: RUN_ES, "run out": [row("Locución verbal", ["Agotarse."])] }, en: { "run off": [{ pos: "verb", senses: [], translations: [{ code: "es", word: "salir", sense: "to flee" }, { code: "es", word: "enseñorearse", sense: "to own" }] }] },
-    muse: { "words?sp=run *&md=fp&max=100": [{ word: "run out", score: 9032, tags: ["f:4"] }, { word: "run off", score: 9026, tags: ["f:2"] }, { word: "run up", score: 9020, tags: ["f:2"] }] },
+    free: { run: RUN }, es: { run: RUN_ES, "run dry": [row("Locución verbal", ["Agotarse."])] }, en: { "run off": [{ pos: "verb", senses: [], translations: [{ code: "es", word: "salir", sense: "to flee" }, { code: "es", word: "enseñorearse", sense: "to own" }] }] },
+    muse: { "words?sp=run *&md=fp&max=100": [{ word: "run dry", score: 9032, tags: ["f:4"] }, { word: "run out", score: 9030, tags: ["f:4"] }, { word: "run off", score: 9026, tags: ["f:2"] }, { word: "run up", score: 9020, tags: ["f:2"] }] },
   };
-  assert.deepEqual((await phrases("run")).list, [{ en: "run out", es: "agotarse" }, { en: "run off", es: "salir" }]);
+  assert.deepEqual((await phrases("run")).list, [{ en: "run dry", es: "agotarse" }, { en: "run out", es: "acabarse, quedarse sin" }, { en: "run off", es: "salir" }]); // la segunda, a mano
   const r = await phrasesGet(new Request("http://x/api/phrases?w=run"));
   assert.match(r.headers.get("cache-control")!, /604800/);
-  assert.equal(((await r.json()) as unknown[]).length, 2);
+  assert.equal(((await r.json()) as unknown[]).length, 3);
   net.es!["run up"] = 429; net.en!["run up"] = 429;
   const again = await phrasesGet(new Request("http://x/api/phrases?w=run"));
   assert.equal(again.headers.get("cache-control"), "public, s-maxage=60");
-  assert.equal(((await again.json()) as unknown[]).length, 2);
+  assert.equal(((await again.json()) as unknown[]).length, 3);
 });
 test("sugerencias: con la mayúscula que toca, y vacías si la fuente falla", async () => {
   net = { muse: { "sug?s=engl&max=7": [{ word: "english", score: 1 }], "sug?s=x&max=7": 500 } };
@@ -417,6 +467,11 @@ test("sugerencias: con la mayúscula que toca, y vacías si la fuente falla", as
   assert.deepEqual(await get("ho"), [{ w: "house" }]);
   bank.dir = SHELVES;
   assert.ok((await get("can%20i")).every((x: { w: string }) => /^can i /i.test(x.w)) && (await get("can%20i")).length > 3);
+  // Datamuse no trae «what» para «wh»; de las frases, primero las de siempre, y nada parecido a lo que ya está bien escrito
+  assert.equal((await get("tho"))[0].w, "thought");
+  assert.deepEqual((await get("what's%20u")).map((x: { w: string }) => x.w), ["what's up"]);
+  assert.equal((await get("i'm%20s"))[0].w, "I'm sorry");
+  assert.deepEqual(await get("corner"), [{ w: "corner" }]);
   assert.deepEqual((await get("me%20da%20pe")).slice(0, 2), [{ w: "me da pena", es: true }, { w: "me da pereza", es: true }]);
 });
 

@@ -22,6 +22,12 @@ export function lemmaOf(d: WordData): { word: string; relation: string } | undef
   const base = d.entries[0]?.senses[0]?.formOf;
   return d.lemma ?? (base && base !== d.word ? { word: base, relation: "forma" } : undefined);
 }
+/** Cómo suena: `ipa`, lo que trae el diccionario; `spoken`, lo que se calcula si no lo trae: «what's going on» no puede quedar sin sonido. De «becuase», el de «because». */
+export function useSound(data?: WordData) {
+  const accent = preferred.use(), lemma = data && lemmaOf(data), ipa = data && (data[accent] ?? data.us ?? data.uk);
+  const aloud = lemma?.relation === "escritura incorrecta" ? lemma.word : (data?.word ?? ""), { said, error, retry } = useSaid(data && !ipa ? [aloud] : []);
+  return { ipa, spoken: said(aloud), error, retry };
+}
 /** Lo mínimo para entenderla: las primeras traducciones. */
 export const glossOf = (d: WordData): string[] => d.translations.slice(0, d.twin ? -d.twin.translations.length : 4);
 
@@ -46,9 +52,7 @@ export function Head({ word, data, means }: { word: string; data?: WordData; mea
   const own = data ? glossOf(data) : [];
   const phrase = data?.phrase === true, saying = data !== undefined && isSaying(data);
   const gloss = own.length ? own : base?.found ? glossOf(base.data) : saying ? (means ?? []).map((t) => asGloss(t, word)) : (means ?? []);
-  const ipa = data && (data[accent] ?? data.us ?? data.uk);
-  // Lo que el diccionario no trae se calcula: «what's going on» no puede quedar sin sonido. De «becuase», el de «because»
-  const aloud = lemma?.relation === "escritura incorrecta" ? lemma.word : word, { said, error: mute, retry } = useSaid(data && !ipa ? [aloud] : []), spoken = said(aloud);
+  const { ipa, spoken, error: mute, retry } = useSound(data);
   const clip = (a: "us" | "uk") => data?.audio.find((c) => c.accent === a)?.url;
   const listen = (a: "us" | "uk", name: string) => (
     <Say className="act" text={word} accent={a} url={clip(a)} pressed={accent === a} label={`Escuchar «${word}», ${name}`} onPlay={() => preferred.set(a)}>{name}</Say>
@@ -73,7 +77,7 @@ export function Head({ word, data, means }: { word: string; data?: WordData; mea
         {listen("us", "EE. UU.")}
         {listen("uk", "Reino Unido")}
         <Say className="act" slow text={word} accent={accent} url={clip(accent)} label={`Escuchar «${word}» más lento`}>Más lento</Say>
-        <button type="button" className="act" onClick={() => practice.open({ items: [word], es: [gloss.slice(0, 3).join(", ")] })}><Icon name="mic" />Practicar</button>
+        <button type="button" className="act" onClick={() => practice.open({ items: [word], es: [gloss.slice(0, 3).join(between(saying))] })}><Icon name="mic" />Practicar</button>
       </div>
     </header>
   );

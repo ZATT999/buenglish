@@ -74,11 +74,12 @@ function keep(url: string, entry: unknown) {
 }
 
 const FAILED = "No se pudo generar la explicación. Intenta de nuevo.";
-/** Pinta lo que llegó sin mover lo que la persona está leyendo: el primer renglón de la mitad de arriba que siga ahí se queda a la misma altura.
-    Si arriba solo hay renglones por llegar, es que los está esperando: aparecen en su sitio. */
+/** Pinta lo que llegó sin mover lo que la persona está leyendo. Se queda a la misma altura lo que acaba de tocar («Formas», que abrió mientras esperaba) o, si ya bajó,
+    lo primero que siga ahí en la mitad de arriba: mejor si está dentro de un renglón abierto. Si solo hay renglones por llegar, es que los está esperando: aparecen en su sitio. */
 function still(paint: () => void) {
   const top = (e: Element) => e.getBoundingClientRect().top, bar = 60;
-  const seen = scrollY > 0 ? [...document.querySelectorAll("main :is(h1, h2, h3, p, li, summary)")].map((e) => ({ e, y: top(e) })).filter(({ y }) => y > bar && y < innerHeight / 2) : [];
+  const inView = (css: string, end: number) => [...document.querySelectorAll(css)].map((e) => ({ e, y: top(e) })).filter(({ y }) => y > bar && y < end);
+  const seen = ["main :focus", ...(scrollY > 0 ? ["main [open] .inside :is(h3, h4, p, li, dt)", "main :is(h1, h2, h3, p, li, summary)"] : [])].flatMap((css, i) => inView(css, i ? innerHeight / 2 : innerHeight));
   flushSync(paint);
   const same = seen.find(({ e }) => e.isConnected && e.getClientRects().length > 0);
   if (same) scrollBy({ top: top(same.e) - same.y, behavior: "instant" });
@@ -119,7 +120,7 @@ function useAsk<T>(url: string, parse: (raw: unknown) => T | undefined) {
   }, [url, parse]);
 
   // Se pide sola si la persona se queda en la palabra; al pasar rápido de una a otra no se gasta la cuota del día
-  const auto = ready && !known && !(status?.needsCode && !code);
+  const auto = ready && !known && ai?.url !== url && !(status?.needsCode && !code);
   useEffect(() => {
     if (!auto) return;
     const t = setTimeout(() => void ask(), 900);
@@ -137,8 +138,8 @@ function useAsk<T>(url: string, parse: (raw: unknown) => T | undefined) {
 
   const stop = useCallback(() => {
     running.current?.abort();
-    setAi((a) => a && { ...a, phase: "cut", error: undefined });
-  }, []);
+    setAi({ url, phase: "cut" });
+  }, [url]);
 
   // Mientras no se sepa si hay IA se cuenta con ella: así no aparece lo del diccionario para quitarlo enseguida
   const now = ai?.url === url ? ai : { phase: known ? ("done" as const) : auto || (!status && !unknown) ? ("writing" as const) : ("idle" as const), view: known, error: undefined, until: undefined };

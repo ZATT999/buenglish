@@ -61,9 +61,9 @@ export const labelEs = (l: string) => find(l.toLowerCase()) ?? l;
 export const posEs = (p: string) => POS_ES[p.toLowerCase()] ?? p;
 /** La traducción de una frase, como las demás: en minúscula y sin punto. Un nombre se escribe igual en los dos idiomas y se queda como está: «Peter ama a Jane». */
 export function asGloss(es: string, en: string): string {
-  const t = es.replace(/(?<!\.)\.$/, ""), first = t.match(/\p{L}+/u)?.[0] ?? "";
+  const t = es.replace(/(?<![.\p{Lu}])\.$/u, ""), first = t.match(/\p{L}+/u)?.[0] ?? "";
   // «No hay problema» y «No problem» también empiezan igual
-  const name = first === "Dios" || (first.length > 2 && /^\p{Lu}/u.test(first) && en.split(/[^\p{L}]+/u).includes(first));
+  const name = first === "Dios" || /^\p{Lu}{2}/u.test(first) /* «OK», «EE. UU.» */ || (first.length > 2 && /^\p{Lu}/u.test(first) && en.split(/[^\p{L}]+/u).includes(first));
   return name ? t : t.replace(first, first.charAt(0).toLowerCase() + first.slice(1)).replace(/^¡([^!]*)!$/, "$1");
 }
 /** «How are you», «no problem»: está en el diccionario, pero es algo que se dice entero, no una palabra como «give up». Lleva lo mismo que cualquier frase. */
