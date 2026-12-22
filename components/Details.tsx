@@ -7,10 +7,11 @@ import { buildTips } from "@/lib/tips";
 import type { Phrase, Sense, WordData } from "@/lib/types";
 import type { AiState } from "@/lib/use-ai";
 import { useGet } from "@/lib/use-get";
-import { accent as preferred, folds } from "@/lib/device";
+import { folds } from "@/lib/device";
 import { En, More, WordLink } from "./bits";
 import { Fold } from "./Fold";
 import { Forms } from "./Forms";
+import { useSound } from "./Head";
 import { Said } from "./Said";
 import { labelsOf, Pair } from "./Uses";
 import { VoiceNote } from "./Voice";
@@ -44,15 +45,14 @@ export function Spanish({ data }: { data: WordData }) {
 
 /** Todo lo demás, en renglones que dicen qué traen y se abren en su sitio. */
 export function Everything({ data, ai, mark }: Props) {
-  const accent = preferred.use();
-  const ipa = data[accent] ?? data.us ?? data.uk;
+  const { ipa, spoken } = useSound(data), sound = ipa ?? spoken?.map((w) => w.ipa).filter(Boolean).join(" ");
   const same = (pick: "synonyms" | "antonyms") => [...new Set(data.entries.flatMap((e) => e[pick]))].filter((w) => w !== data.word).slice(0, 8);
   // En una palabra con decenas de sentidos, un sinónimo suelto no se sabe de cuál es
   const clear = count(data.entries.flatMap((e) => e.senses)) <= 20;
   const alike = clear ? same("synonyms") : [], against = clear ? same("antonyms") : [];
   return (
     <section className="part" aria-label="Más sobre la palabra">
-      {ipa && <Sounds ipa={ipa} />}
+      {sound && <Sounds ipa={sound} />}
       <Phrases data={data} ai={ai} mark={mark} />
       <Tips data={data} ai={ai} mark={mark} />
       <Forms data={data} />
@@ -120,7 +120,7 @@ function Tips({ data, ai, mark }: Props) {
   if (!tips.length && !v?.mistakes.length && !v?.confusables.length) return null;
   return (
     <Section id="consejos" title="Consejos" side={[...tips.map((t) => t.title), ...(v?.mistakes.length ? ["errores comunes"] : []), ...(v?.confusables.length ? ["con qué se confunde"] : [])].slice(0, 3).join(" · ")}>
-      <dl className="tips">{tips.map((t, i) => <div key={i}><dt>{t.title}</dt><dd className="ui"><Quoted text={t.body} mark={mark} /></dd></div>)}</dl>
+      <dl className="tips">{tips.map((t) => <div key={t.title + t.body}><dt>{t.title}</dt><dd className="ui"><Quoted text={t.body} mark={mark} /></dd></div>)}</dl>
       {v && v.mistakes.length > 0 && (
         <>
           <h3 className="label">Errores comunes</h3>

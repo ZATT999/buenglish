@@ -73,21 +73,21 @@ const V = "ɪiʊuɛeəɜɝɚæʌɑɒɔao";
 // Lleva las notaciones de cada fuente a los símbolos de la tabla
 const SYMBOLS: [RegExp, string][] = [
   [/a\u0308/g, "ɑ"], [/[\u0361\u035c]/g, ""], [/ʧ/g, "tʃ"], [/ʤ/g, "dʒ"],
-  [/([lmnɫ])[\u0329\u030d]/g, "ə$1"], [/[ɹr][\u0329\u030d]|ə˞/g, "ɚ"], [/ɜ˞/g, "ɝ"], [/˞/g, "ɹ"], [/ʳ/g, "(ɹ)"], [/ᵊ/g, "ə"],
+  [/([lmnɫ])[\u0329\u030d]/g, "ə$1"], [/[ɹr][\u0329\u030d]|ə˞/g, "ɚ"], [/ɜ˞/g, "ɝ"], [/˞+/g, "ɹ"], [/ʳ/g, "(ɹ)"], [/ᵊ/g, "ə"],
   [/ʔ(?=\.?ə[nl])/g, "t"], [/[\u0300-\u036fʰʱʷʲˠˤˀʼⁿˑ˔]/g, ""], [/['′ʹ]/g, "ˈ"], [/:/g, "ː"], [/‿/g, " "], [/·/g, "."],
   [/g/g, "ɡ"], [/ɫ/g, "l"], [/[rɻ]/g, "ɹ"], [/ɱ/g, "m"], [/ʍ|\(h\)w|hw/g, "w"], [/[ɘǝ]/g, "ə"], [/[ɨᵻı]/g, "ɪ"], [/[ᵿɵ]/g, "ʊ"], [/ε/g, "ɛ"], [/ɐ/g, "ʌ"],
   // La notación británica moderna escribe los diptongos con «j» y «w»
-  [/[aɑʌæ]j|[ɑʌ]ɪ|əɪ(?!ŋ)|ɑe/g, "aɪ"], [/(t|d)[ʃʒ](?=ɹ)/g, "$1"], [/[eɛ]j|[ɛæ]ɪ/g, "eɪ"], [/[ɔo]j|oɪ/g, "ɔɪ"], [/[aæɑ]w|[æɑ]ʊ/g, "aʊ"], [/əw|əʉ/g, "əʊ"], [/ow/g, "oʊ"], [/[ʉuʊ]w|ʉː?/g, "uː"], [new RegExp(`[ɪi]j(?![${V}])`, "g"), "iː"],
+  [/[aɑʌæ]j|[ɑʌ]ɪ|əɪ(?!ŋ)|ɑe/g, "aɪ"], [/(t|d)[ʃʒ](?=ɹ)/g, "$1"], [/[eɛ]j|[ɛæ]ɪ/g, "eɪ"], [/eɪ(?=ŋ)/g, "æ"], [/[ɔo]j|oɪ/g, "ɔɪ"], [/[aæɑ]w|[æɑ]ʊ/g, "aʊ"], [/əw|əʉ/g, "əʊ"], [/ow/g, "oʊ"], [/[ʉuʊ]w|ʉː?/g, "uː"], [new RegExp(`[ɪi]j(?![${V}])`, "g"), "iː"],
   [/a(?!\(?[ɪʊː])/g, "æ"], [/aː/g, "ɑː"], [/əə/g, "ə"],
 ];
 const symbols = (s: string) => SYMBOLS.reduce((t, [from, to]) => t.replace(from, to), s.normalize("NFD"));
 
 const KNOWN = new RegExp(`^[${V}θðʃʒŋɹɾhvzjwxɡlptkbdfsmnʔˈˌ.ː -]+$`);
-const OPTIONAL = new RegExp(`\\(ð\\)(?=z)|\\(p\\)(?=[ft])|\\([dv]\\)(?=[ .ˈˌ]*[^${V}])|(?<=ə)\\(ʊ\\)|\\(ː\\)|\\(\\.?ə\\)(?=$|\\.?ɹ)`, "g");
+const OPTIONAL = new RegExp(`\\(ð\\)(?=z)|\\(p\\)(?=[ft])|\\([dv]\\)(?=[ .ˈˌ]*[^${V}])|(?<=ə)\\(ʊ\\)|\\(ː\\)|\\(t\\)(?=s)|\\(\\.?ə\\)(?=$|\\.?ɹ)|(?<![ʃʒ])\\(ə\\.\\)(?=ɹ)`, "g");
 const CODA_R = new RegExp(`əɹ(?![${V}])`, "g");
 
-const FLAP = new RegExp(`(?<=[${V}]ː?[ɹ.]*)t(?=\\.?(?:[əɪ](?![.]?n)|[ɚil]|oʊ|əl))`, "g");
-/** La «t» americana: entre vocales y sin fuerza detrás es la «r» de «cara» («meeting»). Antes de «n» («button») es otra cosa. */
+const FLAP = new RegExp(`(?<=[${V}]ː?[ɹ.]*)t(?=\\.?(?:[əɪ](?![.]?n)|[ɚi]|l(?![${V}])|oʊ|əl))`, "g");
+/** La «t» americana: entre vocales y sin fuerza detrás es la «r» de «cara» («meeting»). Antes de «n» («button») y en «lately» es otra cosa. */
 export const flap = (ipa: string) => ipa.replace(FLAP, "ɾ");
 
 /** Una sola transcripción limpia: «/ˈbɛt.ə(ɹ)/ [ˈbɛtʰə]» → «/ˈbɛt.ɚ/» en EE. UU. y «/ˈbɛt.ə/» en el Reino Unido. */
@@ -99,7 +99,8 @@ export function tidyIpa(raw: string, accent: Accent): string | undefined {
   // «tɪəɹ» y «tɪɚ» son una sola sílaba, «tɪɹ»; «faɪɚ», dos
   // «moːl» y «mol» son «moʊl»; «seːl», «seɪl»; «θɔːt», con la vocal corta. «ˈwiɚd» es una sola sílaba
   if (!us) s = s.replace(/oː/g, "ɔː");
-  if (us) s = s.replace(/oː?(?![ʊɪː]|\.?ɹ|\.?ɚ)/g, "oʊ").replace(/eː(?!\.?[ɹɚ])/g, "eɪ").replace(/ɔː(?!\.?ɹ)/g, "ɔ").replace(new RegExp(`(?<=ˈ[^${V}]*)iː?ɚ(?=[^${V}ˈˌ. ])`, "g"), "ɪɹ")
+  // En EE. UU. «student» no lleva «yu», y «situation» suena con «ch»
+  if (us) s = s.replace(new RegExp(`(?<=(?:^|[ˈˌ])[^${V}ˈˌ.]*[tdnszlθ])j(?=[uʊ])`, "g"), "").replace(/t\.?j(?=[uʊ])/g, "tʃ").replace(/d\.?j(?=[uʊ])/g, "dʒ").replace(/oː?(?![ʊɪː]|\.?ɹ|\.?ɚ)/g, "oʊ").replace(/eː(?!\.?[ɹɚ])/g, "eɪ").replace(/ɔː(?!\.?ɹ)/g, "ɔ").replace(new RegExp(`(?<=ˈ[^${V}]*)iː?ɚ(?=[^${V}ˈˌ. ])`, "g"), "ɪɹ")
     .replace(new RegExp(`(?<=[^${V}ːˈˌ. ])ɹ(?=[^${V}ˈˌ. jw])`, "g"), "ɚ").replace(/(?<![aɔ])([ɪʊɛeɔo])(?:ə(?=\.?ɹ)|ɚ)/g, (m, v) => (m.endsWith("ɚ") ? v + "ɹ" : v)).replace(CODA_R, "ɚ").replace(/(ɜː?|əː|ɝ)ɹ|ɝː/g, "ɝ").replace(/ɚɹ/g, "ɚ");
   if (!KNOWN.test(s)) return;
   const nuclei = tokenize(s).filter((t) => t.vowel).length;
@@ -110,8 +111,12 @@ const HERE = { us: /^(US|USA|General American|American|North America)$/i, uk: /^
 const ODD = /unstressed|dialect|regional|nonstandard|proscribed|obsolete|archaic|dated|merger|phoneme|letter|early|southern us|new york|inland|pennsylvania|northumbria|northern|midlands|yorkshire|cockney|estuary|multicultural|wearside|ulster|rare|also/i;
 // Lo que delata una transcripción sin etiqueta como del otro lado del mar
 const FOREIGN = { us: /əʊ|ɒ|ɪə|ʊə|[eɛ]ə|ɜː/, uk: new RegExp(`oʊ|[ɚɝ]|ɹ(?![${V}])`) };
+/** Escrita así, es de Estados Unidos aunque no lo diga. «ɜːɹ», no: «area» no suena «er-ia». */
+const RHOTIC = new RegExp(`[ɚɝ]|əɹ(?![${V}])`);
 const WEAK = /^\/[^ɪiʊuɛeəɜɝɚæʌɑɒɔao]*[əɚ][^ɪiʊuɛeəɜɝɚæʌɑɒɔao]*\/$/;
 
+/** Varias sílabas y ninguna con fuerza: así figura «because» cuando no se le da importancia, y no dice cuál es la que se oye. */
+export const evenly = (ipa: string) => !ipa.includes("ˈ") && tokenize(ipa).filter((t) => t.vowel).length > 1;
 /** La mejor transcripción de un acento. `weak`: palabras que casi siempre se dicen en su forma débil («the»). */
 export function pickIpa(list: { text: string; tags?: string[] }[], accent: Accent, weak = false): string | undefined {
   const rated = list.flatMap(({ text, tags = [] }, i) => {
@@ -122,7 +127,7 @@ export function pickIpa(list: { text: string; tags?: string[] }[], accent: Accen
     if (/^[/[]-|-[/\]]$/.test(text.trim()) || t.some((x) => ODD.test(x) && !(x === "dialectal" && t.includes("General American"))) || (!here && t.some((x) => x !== "stressed"))) return [];
     const ipa = tidyIpa(text, accent);
     if (!ipa || (!here && FOREIGN[accent].test(ipa))) return [];
-    const bad = (here ? 0 : 1) + (text.trim().startsWith("/") ? 0 : 2) + (!weak && WEAK.test(ipa) ? (ipa.includes("ɚ") ? 0.9 : 4) : 0) + (text.replace(/\(\.?ə\)/g, "").match(/\(/g)?.length ?? 0) / 4 + (!here && /eː/.test(text) ? 0.5 : 0) - (!here && accent === "us" && /[ɚɝ]/.test(ipa) ? 0.5 : 0)
+    const bad = (here ? 0 : 1) + (text.trim().startsWith("/") ? 0 : 2) + (!weak && WEAK.test(ipa) ? (ipa.includes("ɚ") ? 0.9 : 4) : 0) + (!weak && evenly(ipa) ? 0.2 : 0) + (ipa.includes("ʔ") ? 1.5 : 0) + (accent === "us" && /ʌ\.?ɹ/.test(ipa) ? 0.6 : 0) + (text.replace(/\(\.?ə\.?\)/g, "").match(/\(/g)?.length ?? 0) / 4 + (!here && /eː/.test(text) ? 0.5 : 0) - (!here && accent === "us" && RHOTIC.test(text) ? 0.5 : 0)
       // «kaːnt», «baːθ» sin etiqueta: en EE. UU. es «æ»; «keəmp» también, dicho con más detalle del que ayuda
       + (!here && accent === "us" && /ɑː(?=n[tds]|[fsθ])/.test(ipa) ? 0.6 : 0) + (here && accent === "us" && /[eɛ]ə/.test(ipa) ? 1.5 : 0);
     return [{ ipa, bad, i }];

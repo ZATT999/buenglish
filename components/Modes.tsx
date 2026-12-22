@@ -1,4 +1,5 @@
 "use client";
+import { sendBox } from "@/lib/box";
 import { correct, go, type Place } from "@/lib/nav";
 import { levelOf, menuHref, modeOf, readingHref, type Mode } from "@/lib/reading";
 import { follow } from "./bits";
@@ -14,7 +15,13 @@ export function Modes({ place }: { place: Place }) {
       {MODES.map(([id, name, icon]) => {
         // Con un texto abierto se cambia de modo sin perderlo
         const href = id === "buscar" ? "/" : at === "read" && w ? readingHref({ topic: w, level: levelOf(place.level), n: place.n ?? 0 }, id) : menuHref(id);
-        return <a key={id} href={href} aria-current={now === id ? "page" : undefined} onClick={follow(() => (at === "read" && id !== "buscar" ? correct(href) : go(href)))}><Icon name={icon} />{name}</a>;
+        const open = () => {
+          // Con algo escrito, tocar el que ya está puesto es pedirlo: «Buscar», debajo de la caja, parece el botón de buscar
+          if (now === id && sendBox()) return;
+          if (at === "read" && id !== "buscar") correct(href);
+          else go(href);
+        };
+        return <a key={id} href={href} aria-current={now === id ? "page" : undefined} onClick={follow(open)}><Icon name={icon} />{name}</a>;
       })}
     </nav>
   );

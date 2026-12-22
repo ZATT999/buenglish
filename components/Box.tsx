@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useFill } from "@/lib/box";
+import { useBox } from "@/lib/box";
 import { placeOf } from "@/lib/language";
 import { go, hrefOf, tidy } from "@/lib/nav";
 import { openAny } from "@/lib/open";
@@ -26,11 +26,17 @@ export function Box({ home, mode }: { home: boolean; mode?: Mode }) {
   const [asked, ask] = useState("");
   const [list, setList] = useState<Suggestion[]>([]);
 
-  useFill((t) => {
-    setText(t);
-    const f = field.current!;
-    f.focus();
-    requestAnimationFrame(() => f.setSelectionRange(t.length, t.length));
+  useBox({
+    fill(t) {
+      setText(t);
+      const f = field.current!;
+      f.focus();
+      requestAnimationFrame(() => f.setSelectionRange(t.length, t.length));
+    },
+    send() {
+      if (typed) send();
+      return typed !== "";
+    },
   });
 
   const typed = tidy(text);
@@ -94,7 +100,7 @@ export function Box({ home, mode }: { home: boolean; mode?: Mode }) {
   return (
     <form className="box" role="search" onSubmit={(e) => { e.preventDefault(); send(); }} onClick={(e) => e.target === e.currentTarget && field.current?.focus()}>
       <textarea
-        ref={field} value={text} rows={1} lang="en" enterKeyHint="search" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={5000}
+        ref={field} value={text} rows={1} lang={mode ? "es" : "en"} enterKeyHint="search" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={5000}
         placeholder={mode ? (home ? TOPIC : "Otro tema") : home ? WHAT : "Otra, en inglés o en español"} aria-label={mode ? "Tema del texto" : WHAT}
         role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls="opciones" aria-activedescendant={shown && active >= 0 ? `opcion-${active}` : undefined}
         onChange={(e) => { setText(e.target.value); setOpen(true); setActive(-1); }} onKeyDown={keys} onBlur={close}

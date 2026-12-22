@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { folds } from "@/lib/device";
 import { ALSO, BE, NAMES, when } from "@/lib/forms";
 import { useSaid } from "@/lib/text-said";
 import type { Pair as PairData, WordData } from "@/lib/types";
@@ -15,8 +16,8 @@ type Shape = { word: string; uses: Use[] };
 
 /** «Runs», «ran», «running»: qué es cada una, cuándo se usa y una frase real. */
 export function Forms({ data }: { data: WordData }) {
-  // Lo de cada forma se busca cuando la persona abre el renglón
-  const [seen, setSeen] = useState(false);
+  // Lo de cada forma se busca cuando la persona abre el renglón. Si lo prefiere abierto, ya: al volver con Atrás, la página tiene que medir lo mismo
+  const [seen, setSeen] = useState(() => folds.get().formas === true);
   const shapes: Shape[] = data.word === "be" ? BE.map(([word, name, when]) => ({ word, uses: [{ name, when }] }))
     : (data.forms ?? []).map((f) => ({ word: f.word, uses: f.uses.map(({ kind, example }) => ({ name: NAMES[kind], when: when(kind, data.word, f.word), example })) }));
   if (!shapes.length) return null;

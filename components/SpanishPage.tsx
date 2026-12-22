@@ -3,9 +3,10 @@ import { useEffect, useMemo } from "react";
 import { remember } from "@/lib/device";
 import { fillBox } from "@/lib/box";
 import { useSaid } from "@/lib/text-said";
-import type { AiSpanish, SpanishData, SpanishResponse, Way as WayData } from "@/lib/types";
+import type { SpanishData, SpanishResponse } from "@/lib/types";
 import { useAiSpanish } from "@/lib/use-ai";
 import { useGet } from "@/lib/use-get";
+import { allWays, bestOf } from "@/lib/ways";
 import { between, More, WordLink } from "./bits";
 import { Section } from "./Details";
 import { size } from "./Head";
@@ -19,15 +20,18 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** Lo que se buscó en español: qué significa aquí y cada manera de decirlo en inglés, según el caso. */
 export function SpanishPage({ text }: { text: string }) {
   const { data: res, error, offline, useless, retry } = useGet<SpanishResponse>(`/api/es?w=${encodeURIComponent(text)}`);
-  if (error) return <Problem word={text} error={error} offline={offline} useless={useless} retry={retry} />;
-  if (res && !res.found) return <NotFound word={text} suggestions={res.suggestions} es />;
-  return <article className="spanish">{res ? <Entry data={res.data} /> : <Title word={text} ways={[]} searching />}</article>;
+  return (
+    <>
+      <p className="sr" role="status">{error ? error : !res ? `Buscando ${text}` : res.found ? `${text}: ${bestOf(res.data).slice(0, 3).join(", ")}` : `No encontré ${text}`}</p>
+      {error ? <Problem word={text} error={error} offline={offline} useless={useless} retry={retry} />
+        : res && !res.found ? <NotFound word={text} suggestions={res.suggestions} es />
+        : <article className="spanish">{res ? <Entry data={res.data} /> : <Title word={text} best={[]} searching />}</article>}
+    </>
+  );
 }
 
 /** `searching`: todavía puede llegar cómo se dice. Si ya no, no se deja a nadie esperando. */
-function Title({ word, ways, data, searching }: { word: string; ways: WayData[]; data?: SpanishData; searching: boolean }) {
-  // Lo raro, sin caso ni ejemplo que lo explique, no va en grande: «luna» no es «shirt»
-  const best = [...new Set(ways.filter((w, i) => !i || ((w.when_es || w.examples.length) && !/vulgar|técnico/.test(w.register))).map((w) => w.en))].slice(0, 4);
+function Title({ word, best, data, searching }: { word: string; best: string[]; data?: SpanishData; searching: boolean }) {
   return (
     <header className="head">
       <h1 lang="es" className="es" style={size(word)}>{word}</h1>
@@ -42,15 +46,6 @@ function Title({ word, ways, data, searching }: { word: string; ways: WayData[];
   );
 }
 
-const bare = (en: string) => en.toLowerCase().replace(/^(to|an?|the) /, "").replace(/[^a-z' ]/g, "");
-/** Las escritas a mano primero, que son las de aquí; luego las de la IA y, al final, las del diccionario que ella no mencionó. */
-function merge(data: SpanishData, v?: AiSpanish): WayData[] {
-  if (!v) return data.ways;
-  const all = [...data.ways.filter((w) => w.note_es), ...v.ways, ...data.ways.filter((w) => !w.note_es && w.when_es && (w.examples.length || w.register === "informal"))];
-  // A cada una se le suman las frases reales del diccionario: las tradujo una persona
-  return all.filter((w, i) => all.findIndex((x) => bare(x.en) === bare(w.en)) === i)
-    .map((w) => ({ ...w, examples: [...w.examples, ...(data.ways.find((x) => x !== w && bare(x.en) === bare(w.en))?.examples ?? [])].filter((e, i, xs) => xs.findIndex((y) => y.en === e.en) === i).slice(0, 3) }));
-}
 const Meanings = ({ of }: { of: SpanishData["meanings"] }) => of.map((e, k) => (
   <div key={k} className="cols plain">
     <h3 className="label">{cap(e.pos)}</h3>
@@ -59,19 +54,19 @@ const Meanings = ({ of }: { of: SpanishData["meanings"] }) => of.map((e, k) => (
 ));
 
 function Entry({ data }: { data: SpanishData }) {
-  const ai = useAiSpanish(data.word), v = ai.view, writing = ai.phase === "writing";
-  const ways = useMemo(() => merge(data, v), [data, v]), phrases = v?.phrases ?? [], about = v?.means_es;
+  const ai = useAiSpanish(data.word), v = ai.view, writing = ai.phase === "writing", searching = writing || ai.phase === "again";
+  const ways = useMemo(() => allWays(data, v), [data, v]), phrases = v?.phrases ?? [], about = v?.means_es;
   // Mientras la IA escribe, la cabecera ya lo dice todo; de la lista, solo lo que no va a cambiar
   const shown = writing ? ways.filter((w) => w.note_es) : ways;
   const { said } = useSaid(ways.map((w) => w.en));
-  const top = ways.slice(0, 3).map((w) => w.en).join(", ");
+  const best = bestOf(data, ways), top = best.slice(0, 3).join(between(data.word.includes(" ")));
   useEffect(() => remember({ w: data.word, es: "", en: top }), [data.word, top]);
   const defined = data.meanings.length > 0, seen = new Set(ways.flatMap((w) => w.examples.map((e) => e.en)));
   // Mientras la IA escribe no se enseñan: al llegar las suyas, se iría de la vista lo que se estuviera leyendo
   const frequent = writing ? [] : [...phrases.map((p) => ({ es: p.es, en: p.en, note: p.note_es })), ...data.examples.filter((e) => !seen.has(e.en)).slice(0, 5)];
   return (
     <>
-      <Title word={data.word} ways={ways} data={data} searching={writing} />
+      <Title word={data.word} best={best.slice(0, 4)} data={data} searching={searching} />
 
       {(about || writing || defined) && (
         <section className="part" aria-labelledby="t-aqui">
@@ -88,23 +83,23 @@ function Entry({ data }: { data: SpanishData }) {
         <ul>
           <More id="maneras" items={shown} max={8}>
             {(w, i) => (
-              <li key={w.en + w.when_es}>
+              <li key={w.en}>
                 <Way en={w.en} es={data.word} said={said(w.en)} open={i === 0} when={[w.when_es, w.register !== "neutro" && w.register].filter(Boolean).join(", ")}>
                   {w.note_es && <p className="ui">{w.note_es}</p>}
-                  <div className="examples">{w.examples.map((e) => <Pair key={e.en} {...e} first="es" />)}</div>
+                  <div className="examples">{w.examples.map((e) => <Pair key={e.es + e.en} {...e} first="es" />)}</div>
                 </Way>
               </li>
             )}
           </More>
         </ul>
         {writing && <Coming lines={shown.length ? 2 : 6} />}
-        {!writing && !ways.length && !ai.error && <p className="ui">No tengo cómo decirlo todavía. Prueba con otras palabras. <button type="button" className="link" onClick={() => fillBox(data.word)}>Cambiarlo</button></p>}
+        {!searching && !ways.length && !ai.error && <p className="ui">No tengo cómo decirlo todavía. Prueba con otras palabras. <button type="button" className="link" onClick={() => fillBox(data.word)}>Cambiarlo</button></p>}
       </section>
 
       {(frequent.length > 0 || (defined && ai.ready)) && (
         <section className="part" aria-label="Más sobre lo que buscaste">
           {frequent.length > 0 && (
-            <Section id="frases" title="Frases típicas" side={frequent.slice(0, 3).map((p) => p.es).join(", ")}>
+            <Section id="frases" title="Frases típicas" side={frequent.slice(0, 3).map((p) => p.es).join(" · ")}>
               <ul className="examples"><More id="frases" items={frequent} max={6}>{(p) => <li key={p.es + p.en}><Pair {...p} first="es" /></li>}</More></ul>
             </Section>
           )}
