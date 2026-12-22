@@ -9,6 +9,8 @@ registerHooks({ resolve: (s, c, next) => next(s.startsWith("@/") ? new URL(`../$
 const { resting } = await import("../lib/groq.ts");
 const { written } = await import("../lib/written.ts");
 const { GET } = await import("../app/api/reading/route.ts");
+// Sin la biblioteca: aquí se prueba lo que hace cuando le toca a la IA
+(await import("../lib/library.ts")).library.file = "/no-existe";
 
 const [QWEN, OSS] = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"];
 type Sent = { model: string; max_completion_tokens: number; messages: { content: string }[]; response_format: unknown };
