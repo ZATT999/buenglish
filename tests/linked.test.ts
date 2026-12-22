@@ -59,6 +59,9 @@ test("«you» detrás de «t» o «d», y las palabras que pierden el comienzo",
   ["He is here.", ""], // al empezar, la «h» sí suena
   ["Yes, he is.", ""],
   ["It's his.", ""], // aquí lleva fuerza
+  ["He sold his for one.", ""],
+  ["Oh, no. It's him!", ""],
+  ["Who is he?", "is he=I-zi"],
   ["I want him here.", ""], // se puede perder la «t» o no
   ["I saw him.", ""], // tras vocal, unas veces suena y otras no
 ]));
@@ -91,6 +94,7 @@ test("lo que casi no se oye y lo que suena una sola vez", () => all([
   ["Each child.", ""], // la «ch» se dice dos veces
   ["Black and white.", "Black and white=BLAE-kan WAIT"],
   ["Black, and white.", ""],
+  ["And nobody came.", ""], // nadie ve ahí dos sonidos iguales
 ]));
 
 test("cada unión trae lo que hace falta para verla, decirla y explicarla", async () => {

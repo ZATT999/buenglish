@@ -85,7 +85,7 @@ function run(words: SaidWord[]): { heard: string[]; last: string[]; changes: Cha
     } else if (b.w === "have" && b.ipa === "əv") {
       add(82, "«have» casi desaparece y se pega a la palabra de antes.", { glued: true });
       set(tap, b.ipa);
-    } else if (HE.test(b.w) && /^h/.test(b.ipa) && !(b.w === "his" && b.gap) && !/nt$/.test(a.ipa)) { // en «want him» también se puede perder la «t»
+    } else if (HE.test(b.w) && /^h/.test(b.ipa) && !/nt$/.test(a.ipa)) { // en «want him» también se puede perder la «t»
       add(76, `La «h» de ${b.said} no se oye${tap === a.ipa ? "" : `, y la «${end}» de antes suena como la «r» de «cara»`}.`, { glued: true });
       set(tap, b.ipa.slice(1));
     } else if (b.w === "them" && b.ipa === "ðəm" && !/(?:[ðθv]|nt)$/.test(a.ipa)) {
@@ -98,7 +98,7 @@ function run(words: SaidWord[]): { heard: string[]; last: string[]; changes: Cha
     else if (LOSE_T.test(a.w) && !/^[thjɹ]/.test(next) && !OPENS.test(next)) {
       add(48, `La «t» de ${a.said} casi no se oye cuando sigue otra consonante.`);
       set(a.ipa.slice(0, -1), b.ipa);
-    } else if (next.startsWith(end) && !/^[td][ʃʒ]/.test(next) && end.length === 1) {
+    } else if (next.startsWith(end) && !/^[td][ʃʒ]/.test(next) && end.length === 1 && a.w !== "and") { // «and nobody»: se lee una «d» y una «n», no dos iguales
       add(40, b.w === "to" ? `${both} se dice junto: la «t» suena una sola vez.` : `${both} se dice junto: el sonido del medio es el mismo y suena una sola vez.`, { ipa: a.ipa.slice(0, -1) + b.ipa });
       set(a.ipa.slice(0, -1), b.ipa);
     } else if (OPENS.test(b.ipa) && end !== "ŋ" && !/nt$|[ɹɚɝ]ː?[td]$/.test(a.ipa) && b.w !== "and")

@@ -157,6 +157,8 @@ const EVEN_UK: [RegExp, string][] = [[/(?<![ˈˌ])ɪ$/, "i"], [/ˈiə/, "ˈɪə"
 const SHORT_LI = at("(?<=ˈC*[ɪæɛʌ][ln])i(?=əC|ɚ)");
 /** «necessary», «category», «ceremony» conservan la vocal en EE. UU. */
 const LONG_ARY = at("(?<=ˈC*VC*VC*)ə([ɹn])(?=iz?$)");
+/** En EE. UU. «monster», «curiosity» y «quality» llevan la vocal de «father», no la de «long». */
+const LOT = /onst|osit|ostum|zont|bloss|qua[ln]|swall|wall(et|o)|^wand/;
 /** Aquí el británico de espeak se equivoca de «a»: «pants» no es «pɑːnts», y «advance» sí es «ədˈvɑːns». */
 const SHORT_A = /^(pant|fant|franc(?!e$|is)|santa|atlanti|pasta|phantom|gigantic|mant|gymnast|passiv|masturb|frantic|blasphem|tantrum|dismantl|taco|sebast|camden|alaska|sanct|fastid|planta|bancroft|[a-z]+asti[ck])/, LONG_A = /^(france$|francis$|advanc|autograph|asshole|disastrous|command|implant)/;
 
@@ -177,6 +179,8 @@ function clean(raw: string, w: string, us: boolean): string {
   if (us && /^(over|under|super|hyper)[aeiou]/.test(w)) s = s.replace(/əɹ(?=[ˈˌ])/, "ɚ");
   if (/^(inc|inq|concre|pancake)/.test(w)) s = s.replace(/^([kp]?[ˈˌ]?[ɪɒæɑ]ː?)ŋ/, "$1n");
   if (/^e[mx]/.test(w)) s = s.replace(/^ˈɪ/, "ˈɛ");
+  if (us && LOT.test(w)) s = s.replace(/ɔ(?!ː)/, "ɑː");
+  if (/^grand(?=[mpfck]|so)/.test(w)) s = s.replace("nd", "n"); // en «grandma» nadie dice la «d»
   if (!us && SHORT_A.test(w)) s = s.replace(/ɑː(?!.*ɑː)/, "æ");
   if (!us && LONG_A.test(w)) s = s.replace("æ", "ɑː");
   if (/ones?$/.test(w)) s = s.replace(/w([ˈˌ]?)ɒn/, "w$1ʌn");
@@ -206,6 +210,7 @@ const FIX = table(`houses ˈhaʊzɪz; closes ˈkloʊzɪz; none ˈnʌn; nonethele
   arsehole ˈɑːɹsˌhoʊl; subpoena səˈpiːnə; theoretically ˌθiəˈɹɛɾɪkli|ˌθɪəˈɹɛtɪkli; kangaroo ˌkæŋɡəˈɹuː; hola ˈoʊlə; picasso pɪˈkɑːsoʊ|pɪˈkæsəʊ; oprah ˈoʊpɹə; linus ˈlaɪnəs; serum ˈsɪɹəm|ˈsɪəɹəm; boulevard ˈbʊləvɑːɹd|ˈbuːləvɑːd; guru ˈɡʊɹuː|ˈɡʊɹuː; mouthing ˈmaʊðɪŋ; espresso ɛˈspɹɛsoʊ; sheikh ˈʃeɪk; snowman ˈsnoʊmæn; nauseous ˈnɔːʃəs|ˈnɔːsiəs; yang ˈjæŋ; claus ˈklɔːz; mae ˈmeɪ; tae ˈteɪ; jae ˈdʒeɪ; wong ˈwɔːŋ|ˈwɒŋ; roberto ɹəˈbɛɹɾoʊ; antoine ænˈtwɑːn; sonia ˈsoʊnjə|ˈsɒniə; monroe mənˈɹoʊ; sofia soʊˈfiːə|ˈsəʊfiə; helena ˈhɛlənə; angelo ˈændʒəloʊ; luis luˈiːs; mafia ˈmɑːfiə|ˈmæfiə; frasier ˈfɹeɪʒɚ|ˈfɹeɪziə; donovan ˈdɒnəvən; nolan ˈnoʊlən; jerome dʒəˈɹoʊm; gotham ˈɡɒθəm; lorenzo ləˈɹɛnzoʊ; solomon ˈsɒləmən; montgomery məntˈɡʌməɹi; phyllis ˈfɪlɪs; marissa məˈɹɪsə; kobe ˈkoʊbi; plato ˈpleɪɾoʊ; celine sɪˈliːn;
   korea kəˈɹiːə|kəˈɹɪə; korean kəˈɹiːən|kəˈɹɪən; israel ˈɪzɹiəl|ˈɪzɹeɪl; virginia vɚˈdʒɪnjə; california ˌkælɪˈfɔːɹnjə; francisco fɹænˈsɪskoʊ; disneyland ˈdɪznilænd; tucson ˈtuːsɒn; la ˈlɑː; las ˈlɑːs|ˈlæs; los ˈlɔːs|ˈlɒs; li ˈliː; mi ˈmiː; que ˈkeɪ; eli ˈiːlaɪ; gabriel ˈɡeɪbɹiəl; louise luˈiːz; olivia əˈlɪviə; elena ˈɛlənə; lucas ˈluːkəs; carlos ˈkɑːɹloʊs|ˈkɑːlɒs; jonas ˈdʒoʊnəs; douglas ˈdʌɡləs; nicolas ˈnɪkələs; marcos ˈmɑːɹkoʊs|ˈmɑːkɒs; santos ˈsæntoʊs|ˈsæntɒs; judas ˈdʒuːdəs;
   rosa ˈɹoʊzə; rosie ˈɹoʊzi; josie ˈdʒoʊzi; megan ˈmeɪɡən|ˈmɛɡən; jose hoʊˈzeɪ; levi ˈliːvaɪ; luther ˈluːθɚ; isaac ˈaɪzək; moses ˈmoʊzɪz; caleb ˈkeɪləb; rudy ˈɹuːdi; damon ˈdeɪmən; murray ˈmɝi|ˈmʌɹi; isabelle ˈɪzəbɛl; isabella ˌɪzəˈbɛlə; eleanor ˈɛlənɔːɹ|ˈɛlənə; theresa təˈɹiːsə; christine kɹɪˈstiːn; irene aɪˈɹiːn; suzanne suːˈzæn; simone sɪˈmoʊn; schneider ˈʃnaɪdɚ; miranda mɪˈɹændə; diaz ˈdiːæz; mcgee məˈɡiː; xi ˈʃiː;
+  accent ˈæksɛnt|ˈæksənt; across əˈkɹɔs|əˈkɹɒs; downstairs ˌdaʊnˈstɛɹz; downtown ˌdaʊnˈtaʊn; whatever wʌˈɾɛvɚ|wɒˈtɛvə; sandwich ˈsænwɪtʃ; handsome ˈhænsəm; retrograde ˈɹɛtɹəˌɡɹeɪd; libra ˈliːbɹə; caveman ˈkeɪvmæn; mailman ˈmeɪlmæn; repairman ɹɪˈpɛɹmæn; cameraman ˈkæmɹəmæn; handyman ˈhændimæn; hitman ˈhɪtmæn; spiderman ˈspaɪdɚmæn; oboe ˈoʊboʊ; reggae ˈɹɛɡeɪ; paprika pəˈpɹiːkə; shone ˈʃoʊn|ˈʃɒn;
   gonna ˈɡʌnə; dunno dəˈnoʊ; ma'am ˈmæm; yeah ˈjɛə|ˈjeə; eh ˈeɪ; nah ˈnæ|ˈnɑː; hmm ˈhm; hm ˈhm; mm ˈm; mmm ˈm; shh ˈʃ; sh ˈʃ; ew ˈiːuː; eww ˈiːuː; aww ˈɔː; ow ˈaʊ; uhh ˈʌ; umm ˈʌm; ooh ˈuː; oooh ˈuː`);
 
 const TO_UK: [RegExp, string][] = [[/oʊ/g, "əʊ"], [/ɾ/g, "t"], [/ɚ/g, "ə"], [/ɝ/g, "ɜː"], [at("ɛɹ(?=V)"), "eəɹ"], [at("(ɔː|ɑː)ɹ(?!V)"), "$1"], [at("ɛɹ(?!V)"), "eə"], [at("ɪɹ(?!V)"), "ɪə"], [at("ʊɹ(?!V)"), "ʊə"]];
@@ -403,13 +408,13 @@ const RULES: Record<string, Rule[]> = {
     1 _ to`),
 };
 
-/** `t`: de qué trozo escrito viene; `gap`: detrás hay una pausa; `loud`: escrita en mayúsculas para subrayarla. */
-type Spoken = { w: string; t: number; gap: boolean; loud: boolean; name: boolean };
+/** `t`: de qué trozo escrito viene; `gap`: detrás hay una pausa; `loud`: escrita en mayúsculas para subrayarla; `mid`: el texto empieza ahí, pero la frase venía de antes. */
+type Spoken = { w: string; t: number; gap: boolean; loud: boolean; name: boolean; mid?: boolean };
 
-/** «antes _ después», con cinco palabras a cada lado. Los nombres propios conservan la mayúscula. */
+/** «antes _ después», con cinco palabras a cada lado. Los nombres propios conservan la mayúscula. Al empezar va una pausa, y «… ,» si la frase venía de antes. */
 function around(W: Spoken[], i: number): string {
   const from = Math.max(0, i - 5);
-  return ` ${from ? "" : ", "}${W.slice(from, i + 6).map((x, k) => (from + k === i ? "_" : x.name ? x.w[0].toUpperCase() + x.w.slice(1) : x.w) + (x.gap ? " ," : "")).join(" ")}${i + 6 >= W.length ? " ," : ""} `.replace(/ , , /g, " , ");
+  return ` ${from ? "" : W[0].mid ? "… , " : ", "}${W.slice(from, i + 6).map((x, k) => (from + k === i ? "_" : x.name ? x.w[0].toUpperCase() + x.w.slice(1) : x.w) + (x.gap ? " ," : "")).join(" ")}${i + 6 >= W.length ? " ," : ""} `.replace(/ , , /g, " , ");
 }
 
 /** De dónde sale una forma de dos lecturas: «records» → «record»; las demás, nada. */
@@ -431,10 +436,11 @@ const SOFT = table(`a ə/eɪ; an ən/æn; the ðə/ðiː; to tə/tuː; into ˈɪ
   i'm aɪm; you're jɚ/jɔːɹ|jɔːɹ; he's hiːz; she's ʃiːz; it's ɪts; we're wɪɹ; they're ðɛɹ; i've aɪv; you've juːv; we've wiːv; they've ðeɪv; i'll aɪl; you'll juːl; he'll hiːl; she'll ʃiːl; it'll ɪɾəl; we'll wiːl; they'll ðeɪl; that'll ðæɾəl; i'd aɪd; you'd juːd; he'd hiːd; she'd ʃiːd; it'd ɪɾəd; we'd wiːd; they'd ðeɪd; that'd ðæɾəd;
   that's ðæts; there's ðɛɹz; there're ðɛɹɚ; let's lɛts; who's huːz; who'd huːd; who'll huːl; who've huːv; i'd've aɪdəv; should've ʃʊdəv; would've wʊdəv; could've kʊdəv; might've maɪɾəv; must've mʌstəv; et ɛt; 'cause kəz; cos kəz; 'til tɪl; 'n' ən`);
 const DONE = "(?:(?:never|ever|always|already|just|also|not|really|only|even|still|all|both|since|long|[a-z]+ly) )*(?:been|had|done|gone|made|seen|got|gotten|taken|given|come|become|left|lost|met|heard|said|told|found|put|set|cut|hit|hurt|let|read|written|spoken|known|thought|bought|brought|taught|caught|built|sent|spent|kept|slept|felt|won|run|begun|shown|grown|flown|drawn|thrown|worn|torn|sworn|eaten|fallen|broken|chosen|driven|forgotten|hidden|risen|stolen|frozen|woken|beaten|bitten|ridden|held|led|paid|sold|understood|stood|sung|drunk|sunk|stuck|struck|dealt|meant|proven|learnt|fought|laid|shot|shut|quit|better|[a-z]+[^e]ed)";
-Object.assign(GROUP, { DONE, SELF: "i|you|he|she|it|we|they|there|the|a|an|my|your|his|her|its|our|their|this|these|those|people|everyone|someone|nobody|NAME" });
+Object.assign(GROUP, { DONE, SELF: "i|you|he|she|it|we|they|there|the|a|an|my|your|his|her|its|our|their|this|these|those|people|(?:every|some|any|no)(?:one|body|thing)|NAME" });
 /** Cuándo una de esas palabras sí lleva fuerza (1) o no (0). Sin regla que encaje, no la lleva. */
 const FORCE: Record<string, Rule[]> = {
-  can: rules(`1 (a|the|this|that|each|every|one|trash|garbage|beer|soda|tin|spray|gas|paint) _
+  can: rules(`1 (a|the|every|trash|garbage|beer|soda|tin|spray|gas|paint) _
+    1 (this|that|each|one) _ (of|is|was|in|on|opener)
     1 _ (,|not|and|or|but)`),
   do: rules(`1 (to|will|would|can|could|should|must|might|may|[a-z]+'(?:ll|d)|[a-z]+n't|never|always|just|only|i|you|we|they) _
     1 _ (?:the|a) WORD ,
@@ -448,12 +454,16 @@ const FORCE: Record<string, Rule[]> = {
   have: rules(`1 _ (limited|unlimited|mixed|talented|advanced|detailed|combined|related|added|unfinished|naked) (WORDs|time|access|space|experience|information)
     0 _ DONE
     0 _ (i|you|he|she|we|they|anyone|anybody|someone|somebody|everyone|everybody|nobody|NAME) (,|DONE)
+    1 … , _ it
     0 , _ (it|(?:the|my|your|his|her|our|their|this|that|these|those) (?:WORD )?WORD) DONE
     1 _`),
-  that: rules(`0 (?!(?:and|or|but|BE|PREP|all|do|did|does|doing|done|say|said|see|hear) )WORD _ (SELF|there's|what|if|when|no|nobody|nothing|all|some|one|[a-z]+'(?:re|ve|ll|d|m)|(?:he|she|it)'s)
-    0 ((?:warn|claim|announce|report|suggest|believe|realize|realise|ensure|insist|argue|confirm|explain|agree|conclude|admit|prove|hope)(?:s|d|ed)?|such|so|hoping|(?:tell|tells|told|telling|show|shows|showed|promise|promised|remind|reminds) (?:me|you|him|her|us|them|everyone|people)) _ (?!,|BE|AUX|was|one|day)
-    0 (so|now|WORD (?:is|was)|fact|sure|glad|afraid|sorry|happy|know|think|say|said|means?) _ (SELF|[a-z]+'(?:re|ve|ll|d|m)|(?:he|she|it)'s)
-    0 (?!(?:and|or|but|if|so|BE|AUX|PREP|think|thinks|thought|know|knew|knows|say|says|said|see|hope|bet|guess|mean|means|like|because|when|what|how|why|where|believe|sure) )WORD _ (BE|HAVE|will|would|can|could|should|might|may|must|does|did|do|won't|didn't|don't|doesn't|makes?|made|comes?|came|goes|went|says|said|takes?|took|gets?|got|gives?|gave|needs?|means?|keeps?|kept|works?|looks?|feels?|happens?|matters|lives?|lies|left|led|shook|began|became|brought|held|[a-z]+[^e]ed)
+  that: rules(`1 _ (night|day|morning|afternoon|evening|week|month|year|time|way|part|story)
+    0 (?!(?:and|or|but|BE|PREP|all|do|did|does|doing|done|say|said|see|hear) )(?:WORD|… ,) _ (SELF|there's|what|if|when|no|nobody|nothing|all|some|one|[a-z]+'(?:re|ve|ll|d|m)|(?:he|she|it)'s)
+    0 ((?:warn|claim|announce|report|suggest|believe|realize|realise|ensure|insist|argue|confirm|explain|agree|conclude|admit|prove|hope)(?:s|d|ed)?|such|so|hoping|(?:tell|tells|told|telling|show|shows|showed|promise|promised|remind|reminds) (?:me|you|him|her|us|them|everyone|people)) _ (?!,|BE|AUX|was|one)
+    0 , _ (the|a|an|my|his|her|our|their|there|(?:he|she|we|they)(?:'[a-z]+)?)
+    0 (?:some|any|no|every)(?:thing|one|body) _ (?!,)
+    0 (so|now|(?:WORD|… ,) (?:is|was)|fact|sure|glad|afraid|sorry|happy|know|think|say|said|means?) _ (SELF|[a-z]+'(?:re|ve|ll|d|m)|(?:he|she|it)'s)
+    0 (?!(?:and|or|but|if|so|BE|AUX|PREP|think|thinks|thought|know|knew|knows|say|says|said|see|hope|bet|guess|mean|means|like|because|when|what|how|why|where|believe|sure) )(?:WORD|… ,) _ (BE|HAVE|will|would|can|could|should|might|may|must|does|did|do|(?:wo|did|do|does|ca|could|would|should)n't|makes?|made|comes?|came|goes|went|says|said|takes?|took|gets?|got|gives?|gave|needs?|means?|keeps?|kept|works?|looks?|feels?|happens?|matters|lives?|lies|left|led|shook|began|became|brought|held|[a-z]+[^e]ed)
     1 _`),
   so: rules(`1 _ (many|much|few|little)
     0 , _
@@ -462,12 +472,15 @@ const FORCE: Record<string, Rule[]> = {
   there: rules(`0 (is|are|was|were|be|been|will|(?:is|are|was|were|wo)n't) _
     0 _ (BE|HAVE|will|would|can|could|should|might|may|must|won't|can't|seems?|used|goes|go|comes)
     1 _`),
-  some: rules(`1 _ (,|of|are|were|BE|HAVE|AUX|say|people say)`),
-  who: rules(`0 WORD , _
+  some: rules(`1 _ (,|of|are|were|BE|HAVE|AUX|say|people say|home)`),
+  him: rules(`1 (it's|that's|this is|it was|that was|be) _ ,`),
+  his: rules(`1 _ (,|for|is|was|are|were|will|has|had|and|or|but|at|to|with|from|too)`),
+  who: rules(`0 (WORD|…) , _
     1 (,|and|but|so|know|knows|see|guess|about|ask|tell|me) _`),
 };
 FORCE.has = FORCE.had = FORCE.have;
 FORCE.which = FORCE.who;
+FORCE.her = FORCE.him;
 /** Al final de la frase o ante una pausa: el auxiliar lleva fuerza («Yes, I can»); la preposición, solo su vocal plena («Who is it for?»). */
 const LAST_LOUD = words("is are am was were do does did have has had will would can could should shall must may might be been that there some in on which who");
 const LAST_FULL = words("to into onto of for from at as than but and or with by just");
@@ -479,12 +492,12 @@ const WOULD_HAVE = new RegExp(` (?:would|could|should|might|must|may|will|(?:wou
 function soft(W: Spoken[], i: number, next: string, us: boolean): string {
   const { gap, loud } = W[i], w = key(W[i].w), [, a, b = a] = local(SOFT[w], us).match(/^([^/]+)(?:\/(.+))?$/)!, vowel = START.test(next), text = around(W, i);
   if (loud || W.length === 1) return b.replace(/^(?!ˈ)/, "ˈ");
-  if (gap || i === W.length - 1) return LAST_LOUD.has(w) ? b.replace(/^(?!ˈ)/, "ˈ") : LAST_FULL.has(w) ? b : a;
+  const force = FORCE[w]?.find(([re]) => re.test(text))?.[1];
+  if (gap || i === W.length - 1) return force || LAST_LOUD.has(w) ? b.replace(/^(?!ˈ)/, "ˈ") : LAST_FULL.has(w) ? b : a;
   if (/ha(ve|s|d)$/.test(w)) {
     if (/ _ to /.test(text)) return { have: "ˈhæf", has: "ˈhæs", had: "ˈhæd" }[w]!;
     if (w === "have" && WOULD_HAVE.test(text)) return "əv";
   }
-  const force = FORCE[w]?.find(([re]) => re.test(text))?.[1];
   if (force) return `ˈ${b}`;
   if (vowel && /^(the|to|into|onto)$/.test(w)) return b.replace("uː", "ʊ").replace("iː", "i");
   return vowel && w === "and" ? "ənd" : a;
@@ -528,11 +541,14 @@ function listen(sentence: string, uk: boolean): { pieces: Piece[]; W: Spoken[] }
     const plain = !/^[\p{L}\p{M}]+(?:['-][\p{L}\p{M}]+)*$/u.test(s) || !list.length ? "" : short && list.length === 1 ? list[0] : /'s$/i.test(s) && !CONTRACTED.test(s) ? s.slice(0, -2) : s;
     return { text, word: (name && (first || titled)) || (CAPS.test(s) && said === low && s !== "I") ? plain.toLowerCase() : plain };
   });
+  // «that he was late.»: con minúscula y con su punto. Sin él puede ser alguien que escribe deprisa: «that sounds good»
+  if (W.length) W[0].mid = /^\p{Ll}/u.test(sentence) && /[.,;:][”"'’)]*$/.test(sentence);
   return { pieces, W };
 }
 
 /** Como se busca en las tablas: «café» → «cafe», salvo que la tilde cambie la palabra («exposé»); «gettin'», como «getting». */
 const key = (w: string) => (w in FIX ? w : w.normalize("NFD").replace(/\p{M}/gu, "").replace(/in'$/, "ing"));
+const TEEN = /^(thir|four|fif|six|seven|eigh|nine)teen(th)?$/;
 /** Lo que hay que preguntarle a espeak para decir una palabra; nada si ya se sabe aquí. */
 function unit(W: Spoken[], i: number, us: boolean): string | undefined {
   const w = key(W[i].w), base = twoWays(w.toLowerCase());
@@ -547,6 +563,8 @@ function sound(W: Spoken[], i: number, next: string, us: boolean): string {
   if (W[i].w.endsWith("in'")) return sound([{ ...W[i], w }], 0, next, us).replace(/ŋ$/, "n");
   const known = fixed(w, us);
   if (known) return known;
+  // «SIXteen years», pero «I'm sixTEEN»: la fuerza solo se adelanta si detrás viene otra
+  if (TEEN.test(w) && !/^ˈ/.test(next)) return (heard.get(w) ?? "").replace(/^ˈ(.+?)ˌ?(?=tiːn)/, "ˌ$1ˈ");
   if (!base) return heard.get(w) ?? "";
   const k = /é/.test(W[i].w) ? 0 : which(W, i);
   const ipa = base in PAIR ? local(PAIR[base], us).split("/")[k] : (heard.get(`${k ? "to" : "the"} ${base}`) ?? "");

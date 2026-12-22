@@ -61,7 +61,7 @@ export function useEar(): EarSnapshot {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Error con un mensaje que la persona puede leer. */
 class Told extends Error {}
-const tell = (e: unknown, other: string) => (e instanceof Told ? e.message : (console.error(e), other));
+export const tell = (e: unknown, other: string) => (e instanceof Told ? e.message : (console.error(e), other));
 
 // ---------- Micrófono ----------
 // Muestras crudas con un AudioWorklet: MediaRecorder las comprime y Brave altera las que se leen de un AudioBuffer.
@@ -72,11 +72,15 @@ const MIC = `registerProcessor("mic", class extends AudioWorkletProcessor {
     return true;
   }
 })`;
-type Take = { chunks: Float32Array[]; length: number; rate: number; stream?: MediaStream; ctx?: AudioContext };
+export type Mic = { rate: number; stream?: MediaStream; ctx?: AudioContext };
+type Take = Mic & { chunks: Float32Array[]; length: number };
 let take: Take | null = null;
+/** «Practicar» está grabando. */
+export const recording = () => take !== null;
+export const LOST = "El micrófono se desconectó. Vuelve a intentarlo.";
 
 /** Apaga el micrófono: es lo que quita el indicador del navegador. */
-function release(t: Take) {
+export function release(t: Mic) {
   t.stream?.getTracks().forEach((k) => k.stop());
   if (t.ctx && t.ctx.state !== "closed") void t.ctx.close();
 }
@@ -86,7 +90,7 @@ function away() {
   ear.cancel();
   set({ error: "La grabación se detuvo porque saliste de la página. Vuelve a intentarlo." });
 }
-function micError(e: unknown): string {
+export function micError(e: unknown): string {
   const { name, message } = e as DOMException;
   if (name === "SecurityError") return "El micrófono solo funciona en páginas seguras: abre esta con https.";
   if (name === "NotAllowedError" && /system/i.test(message)) return "Tu equipo no deja que el navegador use el micrófono. Actívalo en los ajustes de privacidad del sistema.";
@@ -95,48 +99,40 @@ function micError(e: unknown): string {
   if (name === "NotReadableError" || name === "AbortError") return "Otro programa está usando el micrófono. Ciérralo (una videollamada, por ejemplo) y vuelve a intentarlo.";
   return tell(e, "No se pudo abrir el micrófono. Vuelve a intentarlo.");
 }
-async function openMic(t: Take) {
+/** Volumen de un trozo, 0..1. Sube de golpe y baja despacio. */
+export const levelOf = (x: Float32Array, last: number) => Math.max(0, Math.min(1, (10 * Math.log10(x.reduce((s, v) => s + v * v, 0) / x.length + 1e-9) + 60) / 50), last * 0.8);
+/** `live`: aún interesa. `hear`: cada trozo, de unos 40 ms. `lost`: se desconectó. */
+export async function openMic(t: Mic, live: () => boolean, hear: (x: Float32Array) => void, lost: () => void) {
   if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("", "SecurityError");
   // Sin limpieza de ruido ni eco: borran justo los sonidos suaves (th, s, f) que hay que evaluar.
   t.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: false, echoCancellation: false, autoGainControl: false } });
-  if (take !== t) return;
+  if (!live()) return;
   // Se crea después del permiso: al abrir el micrófono puede cambiar la frecuencia del equipo (pasa con audífonos Bluetooth).
   const ctx = (t.ctx = new AudioContext());
   t.rate = ctx.sampleRate;
   const url = URL.createObjectURL(new Blob([MIC], { type: "text/javascript" }));
   await ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-  if (take !== t) return;
+  if (!live()) return;
   const node = new AudioWorkletNode(ctx, "mic", { channelCount: 1, channelCountMode: "explicit" });
   const first = new Promise<boolean>((ok) => {
-    node.port.onmessage = ({ data }: { data: Float32Array }) => {
-      t.chunks.push(data);
-      t.length += data.length;
-      ok(true);
-      if (take !== t) return;
-      const seconds = Math.min(MAX_SECONDS, t.length / t.rate), full = seconds === MAX_SECONDS;
-      if (full) release(t);
-      const db = 10 * Math.log10(data.reduce((s, v) => s + v * v, 0) / data.length + 1e-9);
-      set({ recording: true, seconds, level: full ? 0 : Math.max(0, Math.min(1, (db + 60) / 50), snap.level * 0.8) });
-    };
+    node.port.onmessage = ({ data }: { data: Float32Array }) => { hear(data); ok(true); };
   });
-  t.stream.getAudioTracks()[0].onended = () => {
-    if (take !== t) return;
-    ear.cancel();
-    set({ error: "El micrófono se desconectó. Vuelve a intentarlo." });
-  };
+  t.stream.getAudioTracks()[0].onended = () => { if (live()) lost(); };
   ctx.createMediaStreamSource(t.stream).connect(node).connect(ctx.destination); // el nodo no emite nada: conectarlo hace que corra en todos los navegadores
   void ctx.resume();
   if (!(await Promise.race([first, sleep(4000)]))) throw new Told("El micrófono no responde. Revisa que esté encendido y vuelve a intentarlo.");
 }
 
 // ---------- De lo grabado a lo que se evalúa ----------
+/** El filtro de cada frecuencia: en vivo se usa 23 veces por segundo, y hacerlo cada vez se llevaría un 10 % del procesador. */
+const banks = new Map<number, Float32Array[]>();
 /** A 16 kHz con filtro propio, igual en todos los navegadores: Chrome y Brave no filtran al bajar la frecuencia y los agudos de «s», «sh» y «f» caen encima de la voz. */
 export function resample(x: Float32Array, from: number): Float32Array {
   if (from === RATE) return x;
   const cut = Math.min(1, RATE / from) * 0.94, half = Math.ceil(24 / cut);
   const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
   // Las posiciones se repiten cada tantas muestras: basta un filtro por cada una
-  const bank = Array.from({ length: RATE / gcd(from, RATE) }, (_, p) => {
+  const bank = banks.get(from) ?? Array.from({ length: RATE / gcd(from, RATE) }, (_, p) => {
     const frac = ((p * from) % RATE) / RATE;
     const h = Float32Array.from({ length: 2 * half }, (_, k) => {
       const t = k - half + 1 - frac, a = Math.PI * t;
@@ -145,6 +141,7 @@ export function resample(x: Float32Array, from: number): Float32Array {
     const sum = h.reduce((s, v) => s + v, 0);
     return h.map((v) => v / sum);
   });
+  banks.set(from, bank);
   const pad = new Float32Array(x.length + 2 * half), y = new Float32Array(Math.floor((x.length * RATE) / from));
   pad.set(x, half);
   for (let i = 0; i < y.length; i++) {
@@ -210,7 +207,7 @@ let close = () => {};
 let waiting: { ok: (r: Reply) => void; no: (e: Error) => void }[] = []; // el worker responde en orden
 let idle: ReturnType<typeof setTimeout> | undefined;
 
-function openModel(): Promise<Worker> {
+export function openModel(): Promise<Worker> {
   return (opened ??= new Promise<Worker>((ok, no) => {
     const w = new Worker("/workers/ear.js", { type: "module" });
     if (snap.model !== "ready") set({ model: "loading", progress: 0, error: null });
@@ -237,7 +234,7 @@ function openModel(): Promise<Worker> {
     (e) => {
       opened = undefined;
       set({ model: "error", error: tell(e, "Este navegador no pudo abrir el evaluador de pronunciación. Cierra otras pestañas para liberar memoria o prueba con la última versión de Chrome, Brave, Edge o Firefox.") });
-      throw e;
+      throw new Told(snap.error!);
     },
   ));
 }
@@ -246,7 +243,7 @@ function rest() {
   // Sin conexión o sin copia guardada no se suelta: puede que no se pueda volver a abrir
   idle = setTimeout(() => (navigator.onLine && read(SAVED) && !waiting.length ? close() : rest()), IDLE);
 }
-async function listen(samples: Float32Array): Promise<Reply> {
+export async function listen(samples: Float32Array): Promise<Reply> {
   const w = await openModel();
   try {
     return await new Promise<Reply>((ok, no) => {
@@ -282,7 +279,14 @@ export const ear = {
     document.addEventListener("visibilitychange", away); // repetirlo no lo duplica
     if (snap.model === "ready") void ear.prepare(); // si se soltó por falta de uso, vuelve mientras se habla
     try {
-      await openMic(t);
+      await openMic(t, () => take === t, (data) => {
+        t.chunks.push(data);
+        t.length += data.length;
+        if (take !== t) return;
+        const seconds = Math.min(MAX_SECONDS, t.length / t.rate), full = seconds === MAX_SECONDS;
+        if (full) release(t);
+        set({ recording: true, seconds, level: full ? 0 : levelOf(data, snap.level) });
+      }, () => { ear.cancel(); set({ error: LOST }); });
     } catch (e) {
       if (take === t) { ear.cancel(); set({ error: micError(e) }); }
     }
@@ -327,7 +331,7 @@ export const ear = {
     }
   },
   /** Reproduce la grabación o un tramo (segundos), con entrada y salida suaves y 50 ms de más a cada lado: justo en el borde se pierde el arranque de la palabra. */
-  play(rec: Recording, from = 0, to = rec.seconds): void {
+  play(rec: Pick<Recording, "samples" | "seconds">, from = 0, to = rec.seconds): void {
     hush();
     voice.stop();
     player ??= new AudioContext({ sampleRate: RATE });

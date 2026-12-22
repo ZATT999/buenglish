@@ -1,7 +1,7 @@
 "use client";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { accent as preferred } from "@/lib/device";
-import type { Mark } from "@/lib/tmp-live";
+import type { Mark } from "@/lib/ear-live";
 import { go, hrefOf } from "@/lib/nav";
 import { practice } from "@/lib/practice";
 import type { Line } from "@/lib/reading";

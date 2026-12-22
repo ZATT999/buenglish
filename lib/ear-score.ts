@@ -7,7 +7,7 @@ export type SpeechInput = { logits: Float32Array; frames: number; vocab: string[
 /** `problem`: no hay nada que puntuar (palabras «omitida», nota 0). «silencio»: no se oyó voz; «ruido»: no se distingue; «otra frase»: se oyó voz, pero no este texto. */
 export type SpeechScore = Score & { problem?: "silencio" | "ruido" | "otra frase" };
 
-type Unit = {
+export type Unit = {
   word: number;
   /** Sonido esperado; `null` en una vocal que solo aparece si la persona la añade («eschool», «asked» en dos sílabas). */
   sound: Sound | null;
@@ -23,7 +23,7 @@ type Span = [from: number, to: number];
 const SILENCE = 0;
 const NEVER = -1e15;
 
-function unitsOf(words: SaidWord[], vocab: string[]): Unit[] {
+export function unitsOf(words: SaidWord[], vocab: string[]): Unit[] {
   const col = new Map(vocab.map((v, i) => [v, i])), cols = (s: string) => s.split(",").flatMap((v) => col.get(v) ?? []);
   const any = vocab.map((_, i) => i).slice(SILENCE + 1); // un sonido que el modelo no conoce no puede contar como error
   const extra = (word: number, first: boolean): Unit => ({ word, sound: null, base: "", first, last: false, ok: cols("ɛ,es:e,ə,ɪ,eɪ"), rivals: [] });
@@ -41,7 +41,7 @@ function unitsOf(words: SaidWord[], vocab: string[]): Unit[] {
 }
 
 /** Logaritmo de la probabilidad de cada columna en cada cuadro. */
-function logProbs(logits: Float32Array, frames: number, cols: number): Float32Array {
+export function logProbs(logits: Float32Array, frames: number, cols: number): Float32Array {
   const out = new Float32Array(frames * cols);
   for (let at = 0; at < out.length; at += cols) {
     let top = -Infinity, sum = 0;
@@ -53,7 +53,7 @@ function logProbs(logits: Float32Array, frames: number, cols: number): Float32Ar
 }
 
 /** Lo que cuesta que en un cuadro suene la unidad: exacto si es lo esperado, algo más si es un cambio conocido y con tope si es otra cosa. */
-function fit(u: Unit, lp: Float32Array, at: number): number {
+export function fit(u: Unit, lp: Float32Array, at: number): number {
   let best = -LIMITS.other;
   for (const k of u.ok) best = Math.max(best, lp[at + k]);
   for (const r of u.rivals) for (const k of r.cols) best = Math.max(best, lp[at + k] - 1);

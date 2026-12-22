@@ -5,7 +5,7 @@ import { levelOf, menuHref, modeOf, readingHref, type Mode } from "@/lib/reading
 import { follow } from "./bits";
 import { Icon, type IconName } from "./icons";
 
-const MODES: [Mode | "buscar", string, IconName][] = [["buscar", "Buscar", "search"], ["leer", "Leer", "book"], ["escuchar", "Escuchar", "ear"]];
+const MODES: [Mode | "buscar", string, IconName][] = [["buscar", "Buscar", "search"], ["leer", "Leer", "book"], ["hablar", "Hablar", "mic"], ["escuchar", "Escuchar", "ear"]];
 
 /** Lo que se puede hacer aquí, siempre debajo de la caja: buscar en el diccionario, o practicar con un texto de tres maneras. La caja cambia con el modo. */
 export function Modes({ place }: { place: Place }) {

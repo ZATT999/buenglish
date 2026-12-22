@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useEar } from "@/lib/ear";
+import { live, useLive, type LiveSnapshot, type Miss } from "@/lib/ear-live";
 import { EAR_MODEL } from "@/lib/ear-model";
 import { go } from "@/lib/nav";
 import { keep, look, LEVELS, menuHref, readingHref, type Asked, type Look, type Mode, type Reading } from "@/lib/reading";
 import { useSaid } from "@/lib/text-said";
-import { live, useLive, type LiveSnapshot, type Miss } from "@/lib/tmp-live";
 import { lessonOf } from "@/lib/lesson";
 import { lesson, useLesson } from "@/lib/lesson-player";
 import { tutor } from "@/lib/tutor";
@@ -20,6 +20,7 @@ import { Verse } from "./Verse";
 
 const LOOKS: [keyof Look, string][] = [["sound", "Cómo suena"], ["es", "En español"], ["plain", "En otras palabras"]];
 const MB = Math.round(EAR_MODEL.bytes / 1e6);
+let spoken = ""; // qué texto es el que se está diciendo: al volver de la ficha de una palabra, lo ya dicho sigue dicho
 
 /** El mismo texto de tres maneras: leerlo, decirlo en voz alta o escucharlo con una guía. El modo se cambia arriba, debajo de la caja. */
 export function Study({ asked, reading, mode }: { asked: Asked; reading: Reading; mode: Mode }) {
@@ -27,7 +28,8 @@ export function Study({ asked, reading, mode }: { asked: Asked; reading: Reading
   const lines = useMemo(() => reading.stanzas.flatMap((s) => s.lines), [reading]);
   const { said, error, retry } = useSaid(lines.map((l) => l.en));
   const words = lines.map((l) => said(l.en)), ready = words.every((w) => w) ? (words as SaidWord[][]) : undefined;
-  const see = look.use(), l = useLive(), c = useLesson(), v = useVoice();
+  const see = look.use(), heard = useLive(), c = useLesson(), v = useVoice(), key = readingHref(asked);
+  const l: LiveSnapshot = spoken === key ? heard : { ...heard, phase: "off", passed: {}, error: null, finished: false };
   const reader = useReader(lines.map((x, i) => ({ i, en: x.en })), slow);
 
   const speaking = mode === "hablar" && l.phase !== "off", guided = mode === "escuchar" && c.phase !== "off" && c.phase !== "done";
@@ -49,7 +51,11 @@ export function Study({ asked, reading, mode }: { asked: Asked; reading: Reading
     return () => void lock?.then((x) => x?.release());
   }, [speaking, guided]);
 
-  const from = (i: number) => { if (ready) l.phase === "off" ? void live.start(ready, i) : live.jump(i); };
+  const from = (i: number) => {
+    if (!ready) return;
+    spoken = key;
+    l.phase === "off" ? void live.start(ready, i) : live.jump(i);
+  };
   let i = -1;
   return (
     <>

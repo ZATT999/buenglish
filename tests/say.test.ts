@@ -61,9 +61,39 @@ test("formas débiles, y plenas donde se dicen plenas", () => all([
   ["A little penalty.", "ə ˈlɪɾəl ˈpɛnəlti"], // tras «l» la «t» no se ablanda
 ]));
 
+test("un renglón que sigue la frase de arriba: «that» es «que», no «eso»", () => all([
+  ["that I didn't sleep at all.”", "ðət aɪ ˈdɪdənt ˈsliːp ət ˈɔl"],
+  ["that says, “Quiet, please,”", "ðət ˈsɛz ˈkwaɪət ˈpliːz"],
+  ["that Nick got married in June.", "ðət ˈnɪk ˈɡɑːt ˈmæɹid ɪn ˈdʒuːn"],
+  ["is that the trash is real.", "ɪz ðət ðə ˈtɹæʃ ɪz ˈɹiːəl"],
+  ["that we stayed home", "ðət wiː ˈsteɪd ˈhoʊm"],
+  ["that sounds good", "ˈðæt ˈsaʊndz ˈɡʊd"], // sin punto: alguien que escribe deprisa
+  ["Is that a good idea?", "ɪz ˈðæt ə ˈɡʊd aɪˈdiːə"],
+  ["had it wrapped,", "ˈhæd ɪt ˈɹæpt"], // lo mandó a envolver
+]));
+
+test("«that», «can», «him» y «his» según lo que hacen en la frase", () => all([
+  ["two swans that couldn't fly", "ˈtuː ˈswɑːnz ðət ˈkʊdənt ˈflaɪ"],
+  ["I found something that helps.", "aɪ ˈfaʊnd ˈsʌmθɪŋ ðət ˈhɛlps"],
+  ["So that night, I did it.", "soʊ ˈðæt ˈnaɪt aɪ ˈdɪd ɪt"],
+  ["I forgot to explain that part.", "aɪ fɚˈɡɑːt tʊ ɪkˈspleɪn ˈðæt ˈpɑːɹt"],
+  ["That can wait.", "ˈðæt kən ˈweɪt"],
+  ["That can of soda.", "ˈðæt ˈkæn əv ˈsoʊdə"],
+  ["Oh, no. It's him!", "ˈoʊ ˈnoʊ ɪts ˈhɪm"],
+  ["She sold her bread for two, so he sold his for one.", "ʃiː ˈsoʊld hɚ ˈbɹɛd fɚ ˈtuː soʊ hiː ˈsoʊld ˈhɪz fɚ ˈwʌn"],
+]));
+
+test("lo que espeak dice mal", async () => {
+  for (const [word, want] of Object.entries({ monster: "ˈmɑːnstɚ", curiosity: "ˌkjʊɹiˈɑːsɪɾi", quality: "ˈkwɑːlɪɾi", wallet: "ˈwɑːlɪt", grandma: "ˈɡɹænmɑː", grandparents: "ˈɡɹænpɛɹənts", grandstand: "ˈɡɹændstænd", sandwich: "ˈsænwɪtʃ", downstairs: "ˌdaʊnˈstɛɹz", accent: "ˈæksɛnt", caveman: "ˈkeɪvmæn", libra: "ˈliːbɹə" }))
+    assert.equal(await ipa(word), want, word);
+  // «sixTEEN» no se confunde con «SIXty»; delante de otra fuerte se adelanta
+  await all([["He's sixteen.", "hiːz ˌsɪksˈtiːn"], ["Sixteen years.", "ˈsɪkstiːn ˈjɪɹz"], ["Seventeen of them.", "ˌsɛvənˈtiːn əv ðəm"]]);
+});
+
 test("británico", () => all([
   ["The better car is far away.", "ðə ˈbɛtə ˈkɑːɹ ɪz ˈfɑːɹ əˈweɪ"],
   ["I can't dance for an hour at home.", "aɪ ˈkɑːnt ˈdɑːns fəɹ ən ˈaʊəɹ ət ˈhəʊm"],
+  ["The monster across the street", "ðə ˈmɒnstəɹ əˈkɹɒs ðə ˈstɹiːt"],
 ], "uk"));
 
 test("palabras con dos pronunciaciones", async () => {
