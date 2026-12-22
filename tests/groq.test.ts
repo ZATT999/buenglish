@@ -6,7 +6,7 @@ import { MAX_TEXT } from "../lib/sentences.ts";
 // Las rutas usan «@/…», que solo entiende Next. Ninguna prueba sale a la red: `fetch` es siempre de mentira.
 registerHooks({ resolve: (s, c, next) => next(s.startsWith("@/") ? new URL(`../${s.slice(2)}.ts`, import.meta.url).href : s, c) });
 const { resting } = await import("../lib/groq.ts");
-const { contains, readEntry, readText, uses } = await import("../lib/ai-schema.ts");
+const { contains, readEntry, readSpanishEntry, readText, spanishRequest, uses, usesSpanish } = await import("../lib/ai-schema.ts");
 const { written } = await import("../lib/written.ts");
 const { GET } = await import("../app/api/ai/route.ts");
 const { POST: textPost } = await import("../app/api/text/route.ts");
@@ -103,12 +103,12 @@ test("ficha válida: caché larga solo si sirve", async () => {
 test("cadena: pasa al siguiente y no insiste con el que dijo que no tiene cuota", async () => {
   groq(minute(35), says(entry()));
   assert.equal((await word("run")).status, 200);
-  assert.deepEqual(sent.map((s) => s.model), [QWEN, OSS]);
+  assert.deepEqual(sent.map((s) => s.model), [OSS, QWEN]);
   await word("run");
-  assert.deepEqual(sent.map((s) => s.model), [QWEN, OSS, OSS]);
-  resting.get(QWEN)!.until = Date.now() - 1; // ya pasaron los 35 segundos
+  assert.deepEqual(sent.map((s) => s.model), [OSS, QWEN, QWEN]);
+  resting.get(OSS)!.until = Date.now() - 1; // ya pasaron los 35 segundos
   await word("run");
-  assert.equal(sent.at(-1)!.model, QWEN);
+  assert.equal(sent.at(-1)!.model, OSS);
 });
 
 test("cadena: 5xx, JSON cortado, JSON inválido y 400 del modo estricto", async () => {
@@ -116,7 +116,7 @@ test("cadena: 5xx, JSON cortado, JSON inválido y 400 del modo estricto", async 
     sent = [];
     groq(bad, says(entry()));
     assert.equal((await word("run")).status, 200);
-    assert.deepEqual(sent.map((s) => s.model), [QWEN, OSS]);
+    assert.deepEqual(sent.map((s) => s.model), [OSS, QWEN]);
     assert.equal(resting.size, 0);
   }
 });
@@ -150,6 +150,38 @@ test("lo que no cabe en la cuota no es cuestión de esperar", async () => {
   const r = await text({ text: "Hello there." });
   assert.equal(r.status, 413);
   assert.match(await errorOf(r), /por partes/);
+  // De una palabra no se puede «pegar por partes»: se dice lo que falló antes
+  for (const bad of [says("{"), fails(503)]) {
+    sent = []; resting.clear();
+    groq(bad, tooLarge);
+    const w = await word("run");
+    assert.equal(w.status, 502);
+    assert.doesNotMatch(await errorOf(w), /por partes/);
+  }
+});
+
+test("lo que abre la página, la IA no lo rechaza: se le quita lo que no se dice", async () => {
+  const asked = async (r: Promise<Response>) => { assert.equal((await r).status, 200); return sent.pop()!.body.messages[1].content.split("\n")[0]; };
+  groq(says(entry({ contexts: [context({ examples: [{ en: "x", es: "y" }] })] })));
+  for (const [from, to] of [["I love you ❤️", "I love you"], ["Well… I don't know", "Well I don't know"], ["He said \"no\"", "He said no"], ["I'm open 24/7", "I'm open 24/7"], ["24/7", "24/7"], ["Are you OK?!", "Are you OK"]]) {
+    groq(says(entry({ contexts: [context({ examples: [{ en: `${to}, he said.`, es: "Eso dijo." }] })] })));
+    assert.match(await asked(word(from)), new RegExp(`«${to.replace(/[/?]/g, "\\$&")}»`), from);
+  }
+  // En español, los signos son lo único que dice que es una pregunta
+  groq(says(spanishEntry({ ways: [way("are you okay", { examples: [{ es: "¿Estás bien, hija?", en: "Are you okay, honey?" }] })] })));
+  assert.match(await asked(spanish("¿estás bien?")), /«¿estás bien\?»/);
+  assert.match(await asked(spanish("estás bien 😀")), /«estás bien»/);
+});
+test("«I love you» se explica entera, como «I love it», aunque esté en el diccionario", async () => {
+  const schemaOf = async (w: string, partOfSpeech: string) => {
+    groq(says(entry()));
+    const ai = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => (String(url).includes("freedictionaryapi") ? Response.json({ word: w, entries: [{ partOfSpeech, senses: [{ definition: "Something people say." }] }] }) : ai(url, init))) as typeof fetch;
+    await word(w);
+    return Object.keys(sent.at(-1)!.body.response_format.json_schema.schema.properties);
+  };
+  assert.ok((await schemaOf("I love you", "phrase")).includes("others") && !(await schemaOf("I love you", "phrase")).includes("tips"));
+  assert.ok((await schemaOf("give up", "verb")).includes("tips"));
 });
 
 test("clave mala: se para y no se filtra", async () => {
@@ -179,7 +211,7 @@ test("sin conexión, sin tiempo, sin permiso y modelos retirados", async (t) => 
   groq(never);
   r = await word("run");
   assert.equal(r.status, 504);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
 });
 
 test("si la persona se va, no se prueba con otro modelo", async () => {
@@ -195,14 +227,14 @@ test("ninguna petición pasa de 8.000 tokens entre lo que envía y lo que pide",
   await word("run");
   const long = "I was going to tell you about it, but then I forgot. ".repeat(60).slice(0, MAX_TEXT);
   for (const t of ["Hi.", long, "ñandú ".repeat(MAX_TEXT / 6), "😀 hola ".repeat(MAX_TEXT / 8)]) { resting.clear(); await text({ text: t }); }
-  assert.equal(sent.length, 15);
+  assert.equal(sent.length, 14);
   for (const { body } of sent) {
     const input = Buffer.byteLength(body.messages.map((m: { content: string }) => m.content).join("") + JSON.stringify(body.response_format)) / 3;
     assert.ok(input + body.max_completion_tokens <= 8000, `${input} + ${body.max_completion_tokens}`);
     assert.ok(body.max_completion_tokens >= 400);
   }
   // Una sola frase no debe reservar lo de una ficha entera
-  assert.ok(sent[3].body.max_completion_tokens < 800);
+  assert.ok(sent[2].body.max_completion_tokens < 800);
 });
 
 test("ficha: fuera los ejemplos sin la palabra, los contextos vacíos y las confusiones que son la misma palabra", async () => {
@@ -247,13 +279,16 @@ test("ficha: ni palabras sin traducir, ni ejemplos copiados de las instrucciones
   assert.equal(read({ contexts: [hotel] }, "hotel", ["hotel"])!.contexts.length, 1);
 });
 
-test("ficha: lo del modelo de reserva no se guarda un año", async () => {
-  groq(minute(30), minute(30), says(entry()));
+test("ficha: si los buenos no tienen cupo se espera; el de reserva inventaría significados", async () => {
+  groq(minute(30), minute(12), says(entry()));
   const r = await word("run");
-  assert.deepEqual([r.status, r.headers.get("cache-control"), r.headers.get("x-provisional")], [200, "public, s-maxage=86400", "1"]);
-  resting.clear();
-  groq(says(entry()));
-  assert.equal((await word("run")).headers.get("x-provisional"), null);
+  assert.deepEqual([r.status, r.headers.get("retry-after"), r.headers.get("cache-control")], [429, "12", "no-store"]);
+  assert.deepEqual(sent.map((x) => x.model), [OSS, QWEN]);
+  // En «Texto» sí contesta: traducir una frase le sale mejor que definir una palabra
+  resting.clear(); sent = [];
+  groq(minute(30), minute(12), says(analysis([piece(1, "Hi there.")])));
+  await text({ text: "Hi there." });
+  assert.equal(sent.at(-1)!.model, SMALL);
 });
 
 test("texto: escrito en español, las notas hablan del inglés elegido", () => {
@@ -454,4 +489,106 @@ test("ficha: un falso amigo no se da como traducción", async () => {
   groq(says(entry({ contexts: [use] })));
   const got = (await (await word("eventually")).json()) as { contexts: { translations: string[] }[] };
   assert.deepEqual(got.contexts[0].translations, ["con el tiempo"]);
+});
+
+const other = (en: string, es = "Me fascina.") => ({ en, es, note_es: "Más fuerte." });
+const loveIt = (over = {}) => entry({
+  contexts: [context({ label_es: "Al opinar de algo", translations: ["me encanta (muy común)"], examples: [{ en: "This song? I love it!", es: "¿Esta canción? ¡Me encanta!" }, { en: "I love you.", es: "Te amo." }, { en: "They like it.", es: "Les gusta." }] })],
+  others: [other("I'm obsessed with it."), other("I love it."), other("I'm obsessed with it"), other("Es que me encanta la canción.")], ...over,
+});
+
+test("frase en inglés: lleva sus instrucciones, otras maneras de decirla y ejemplos con la frase", async () => {
+  groq(says(loveIt()));
+  const e = (await (await word("I love it")).json()) as any;
+  assert.match(sent[0].body.messages[1].content, /^Frase: «I love it»/);
+  assert.ok(sent[0].body.response_format.json_schema.schema.required.includes("others"));
+  assert.deepEqual(e.others.map((o: any) => o.en), ["I'm obsessed with it."]);
+  assert.deepEqual(e.contexts[0].translations, ["me encanta"]);
+  assert.ok(!e.contexts[0].examples.some((x: any) => x.en === "They like it."));
+  // A una palabra no se le piden, y le llegan vacías
+  groq(says(entry()));
+  assert.deepEqual(((await (await word("run")).json()) as any).others, []);
+  assert.ok(!sent[1].body.response_format.json_schema.schema.required.includes("others"));
+});
+
+test("frase en inglés con un error: los ejemplos llevan la corregida", () => {
+  const good = context({ translations: ["estoy de acuerdo"], examples: [{ en: "I agree with you on that.", es: "Estoy de acuerdo contigo en eso." }] });
+  const mistakes = [{ said_es: "", wrong: "I am agree", right: "I agree", why_es: "«Agree» ya es el verbo." }];
+  const e = readEntry(entry({ contexts: [good], mistakes }), "I am agree", [], true)!;
+  assert.deepEqual([e.contexts[0].examples.length, e.mistakes[0].right], [1, "I agree"]);
+});
+
+const way = (en: string, over = {}) => ({ when_es: "de buena calidad.", en, note_es: "Con cosas y personas.", register: "neutro", examples: [{ es: "Este café está bueno.", en: `This coffee is ${en}.` }], ...over });
+const spanishEntry = (over = {}) => ({ means_es: "Que tiene calidad o que gusta.", cases_es: ["calidad"], ways: [way("good")], phrases: [], ...over });
+const spanish = (w: string) => (written.clear(), GET(new Request(`http://x/api/ai?es=${encodeURIComponent(w)}`)));
+
+test("español: una opción por fila, sin repetidas ni ejemplos que no usan lo que dicen", async () => {
+  groq(says(spanishEntry({ ways: [
+    way("good"), way("to hot, sexy", { examples: [{ es: "Ese actor está bueno.", en: "That actor is hot." }, { es: "Está muy bueno.", en: "He's so sexy." }] }), way("good"),
+    way("more or less", { examples: [{ es: "Es más o menos bueno.", en: "It's more or less good." }] }), way("well", { examples: [{ es: "Hablas bien.", en: "You speak well." }] }),
+  ], phrases: [{ es: "un buen día", en: "to have a good day", note_es: "" }, { es: "hola", en: "hello", note_es: "" }, { es: "Bueno, gracias.", en: "Thanks.", note_es: "" }] })));
+  const r = await spanish("¿bueno?"), e = (await r.json()) as any;
+  assert.equal(r.headers.get("cache-control"), "public, s-maxage=31536000");
+  assert.deepEqual(e.ways.map((w: any) => w.en), ["good", "hot", "sexy", "more or less"]);
+  assert.deepEqual(e.ways[1].examples.map((x: any) => x.en), ["That actor is hot."]);
+  assert.equal(e.ways[0].when_es, "De buena calidad");
+  assert.deepEqual(e.phrases, [{ es: "un buen día", en: "have a good day", note_es: "" }]);
+  assert.equal("cases_es" in e, false);
+  assert.deepEqual(sent.map((s) => s.model), [OSS]);
+});
+
+test("español: un falso amigo no es una manera de decirlo, y se le avisa a la IA", () => {
+  const ex = (en: string) => [{ es: "Mi trabajo actual me gusta.", en: `I like my ${en} job.` }];
+  const e = readSpanishEntry(spanishEntry({ ways: [way("current", { examples: ex("current") }), way("actual", { examples: ex("actual") })] }), "actual")!;
+  assert.deepEqual(e.ways.map((w) => w.en), ["current"]);
+  const own = spanishEntry({ ways: [way("hotel", { examples: [{ es: "Un hotel barato.", en: "A cheap hotel." }] })] });
+  assert.equal(readSpanishEntry(own, "hotel", ["hotel", "inn"])!.ways.length, 1);
+  assert.equal(readSpanishEntry(own, "hotel", ["inn"]), undefined);
+  assert.match(spanishRequest("actual"), /se dice «current».*«actual» se parece/);
+  assert.match(spanishRequest("¿Qué más?"), /saludo/);
+  assert.match(spanishRequest("me da pena"), /embarrassed/);
+});
+
+test("español: mal contestado pasa al siguiente modelo, nunca al pequeño; lo que no es español es un 404", async () => {
+  groq(says(spanishEntry({ ways: [way("good", { examples: [] })] })), says(spanishEntry()));
+  assert.equal((await spanish("bueno")).status, 200);
+  assert.deepEqual(sent.map((s) => s.model), [OSS, QWEN]);
+  sent = [];
+  groq(minute(30), minute(12), says(spanishEntry()));
+  assert.equal((await spanish("bueno")).status, 429);
+  assert.equal(sent.length, 2);
+  resting.clear();
+  groq(says(spanishEntry({ means_es: "", cases_es: [], ways: [] })));
+  assert.equal((await spanish("qwrty")).status, 404);
+  for (const bad of ["", "123", "<b>", "a".repeat(81)]) assert.equal((await spanish(bad)).status, 400, bad);
+});
+
+test("la misma palabra en los dos idiomas son dos fichas, y ninguna se paga dos veces", async () => {
+  groq((s, signal) => says(s.body.response_format.json_schema.name === "maneras" ? spanishEntry() : entry({ contexts: [context({ examples: [{ en: "A bueno idea.", es: "Una idea muy buena." }] })] }))(s, signal));
+  const get = async (kind: string) => (await GET(new Request(`http://x/api/ai?${kind}=bueno`))).json() as Promise<any>;
+  for (let i = 0; i < 2; i++) { assert.ok((await get("w")).contexts); assert.ok((await get("es")).ways); }
+  assert.equal(sent.length, 2);
+});
+
+test("frases y español también caben en 8.000 tokens", async () => {
+  groq(minute(1));
+  const long = "ñandú ".repeat(13).trim();
+  for (const ask of [() => word(long), () => spanish(long), () => spanish("me da pena, bueno, ¿qué más? qué pereza las ganas del oso")]) { resting.clear(); await ask(); }
+  assert.equal(sent.length, 6);
+  for (const { body } of sent) {
+    const input = Buffer.byteLength(body.messages.map((m: { content: string }) => m.content).join("") + JSON.stringify(body.response_format)) / 3;
+    assert.ok(input + body.max_completion_tokens <= 8000 && body.max_completion_tokens >= 3000, `${input} + ${body.max_completion_tokens}`);
+  }
+});
+
+test("el registro: con dos vale el primero, y uno desconocido no tira la respuesta", async () => {
+  groq(says(spanishEntry({ ways: [way("good", { register: "informal, jerga" }), way("fine", { register: "Coloquial" }), way("great", { register: "raro" })] })));
+  assert.deepEqual(((await (await spanish("bueno")).json()) as any).ways.map((w: any) => w.register), ["informal", "informal", "neutro"]);
+  groq(says(entry({ contexts: [context({ register: "jerga / vulgar" })] })));
+  assert.equal(((await (await word("run")).json()) as any).contexts[0].register, "jerga");
+});
+
+test("formas de una palabra española", () => {
+  for (const [s, w] of [["Lo busqué", "buscar"], ["Te cuento", "contar"], ["Durmió mal", "dormir"], ["Hiciste el oso", "hacer el oso"], ["Me dio pena", "me da pena"], ["¿Qué más, parce?", "¿qué más?"], ["Un buen día", "bueno"], ["Dos veces", "vez"], ["Fue ayer", "ir"], ["Como estas", "¿cómo estás?"]]) assert.ok(usesSpanish(s, w), `${w} en «${s}»`);
+  for (const [s, w] of [["Habla bien", "bueno"], ["Compra pan", "pena"], ["Es muy tarde", "hacer el oso"]]) assert.ok(!usesSpanish(s, w), `${w} en «${s}»`);
 });

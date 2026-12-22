@@ -7,7 +7,7 @@ export const FALSE_FRIENDS: Record<string, [parece: string, significa: string, c
   attend: ["atender", "asistir a", "help / serve"], embarrassed: ["embarazada", "avergonzado", "pregnant"], library: ["librería", "biblioteca", "bookstore"],
   realize: ["realizar", "darse cuenta", "carry out"], carpet: ["carpeta", "alfombra", "folder"], exit: ["éxito", "salida", "success"], success: ["suceso", "éxito", "event"],
   sensible: ["sensible", "sensato", "sensitive"], sensitive: ["sensitivo", "sensible", "sensory"], constipated: ["constipado", "estreñido", "having a cold"],
-  parents: ["parientes", "padres", "relatives"], pretend: ["pretender", "fingir", "intend"], argument: ["argumento", "discusión (también argumento)", "plot (de una historia)"],
+  parents: ["parientes", "padres", "relatives"], pretend: ["pretender", "fingir", "intend"], argument: ["argumento (de una historia)", "discusión (también argumento)", "plot"],
   lecture: ["lectura", "conferencia, clase", "reading"], fabric: ["fábrica", "tela", "factory"], support: ["soportar", "apoyar", "stand / bear"], record: ["recordar", "grabar, registrar", "remember"],
   introduce: ["introducir (meter)", "presentar", "insert"], molest: ["molestar", "abusar sexualmente", "bother"], soap: ["sopa", "jabón", "soup"], rope: ["ropa", "cuerda", "clothes"],
   large: ["largo", "grande", "long"], bizarre: ["bizarro (valiente)", "extraño", "brave"], casualty: ["casualidad", "víctima, baja", "coincidence"], college: ["colegio", "universidad", "school"],
@@ -21,7 +21,7 @@ export const FALSE_FRIENDS: Record<string, [parece: string, significa: string, c
   luxury: ["lujuria", "lujo", "lust"], ordinary: ["ordinario (grosero)", "común, corriente", "rude / vulgar"], reunion: ["reunión (de trabajo)", "reencuentro", "meeting"], stranger: ["extranjero", "desconocido", "foreigner"],
   terrific: ["terrorífico", "genial", "terrifying"], topic: ["tópico (cliché)", "tema", "cliché"], costume: ["costumbre", "disfraz", "custom"], parade: ["parada", "desfile", "stop"], physician: ["físico", "médico", "physicist"],
   preservative: ["preservativo", "conservante", "condom"], sane: ["sano", "cuerdo", "healthy"], signature: ["asignatura", "firma", "subject"], target: ["tarjeta", "objetivo", "card"], ultimate: ["último", "máximo, definitivo", "last"],
-  remove: ["remover (revolver)", "quitar", "stir"], assume: ["asumir (una responsabilidad)", "suponer", "take on"], carbon: ["carbón", "carbono", "coal"], conductor: ["conductor", "director de orquesta", "driver"], retire: ["retirar", "jubilarse", "withdraw"],
+  remove: ["remover (revolver)", "quitar", "stir"], assume: ["asumir (una responsabilidad)", "suponer", "take on"], carbon: ["carbón", "carbono", "coal"], eventual: ["eventual", "final, definitivo", "temporary / occasional"], injury: ["injuria", "lesión", "insult / slander"], son: ["son", "hijo", "are"], conductor: ["conductor", "director de orquesta", "driver"], retire: ["retirar", "jubilarse", "withdraw"],
 });
 /** Se cuentan en español, pero no en inglés; con la manera de contar una. */
 export const MASS: Record<string, string> = table({

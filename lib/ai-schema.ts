@@ -1,42 +1,57 @@
 // Lo que se le pide a la IA: el esquema que debe cumplir, las instrucciones y las comprobaciones de que lo que dijo tiene sentido.
 import { z } from "zod";
+import { hintsFor } from "./colombia.ts";
 import { FALSE_FRIENDS } from "./tips.ts";
-import type { Sense, TextAnalysis, WordData } from "./types.ts";
+import type { AiSpanish, Pair, Sense, SpanishData, TextAnalysis, WordData, Way } from "./types.ts";
 
 const text = z.string();
 const pair = z.object({ en: text, es: text });
 
-// --- Ficha de una palabra. El modelo devuelve lo mismo que recibe la página.
+const other = z.object({ en: text, es: text, note_es: text }), tip = z.object({ title_es: text, body_es: text });
+const REGISTERS = ["neutro", "formal", "informal", "jerga", "vulgar", "técnico"] as const;
+
+const context = z.object({
+  label_es: text,
+  label_en: text,
+  frequency: z.enum(["muy común", "común", "menos común"]),
+  register: z.enum(REGISTERS),
+  translations: z.array(text),
+  meaning_es: text,
+  meaning_en: text,
+  examples: z.array(pair),
+});
+
+// --- Ficha de una palabra o de una frase corta en inglés. El modelo devuelve lo mismo que recibe la página.
 export const AiEntry = z.object({
   overview_es: text,
   overview_en: text,
-  contexts: z.array(z.object({
-    label_es: text,
-    label_en: text,
-    frequency: z.enum(["muy común", "común", "menos común"]),
-    register: z.enum(["neutro", "formal", "informal", "jerga", "vulgar", "técnico"]),
-    translations: z.array(text),
-    meaning_es: text,
-    meaning_en: text,
-    examples: z.array(pair),
-  })),
+  contexts: z.array(context),
   phrases: z.array(z.object({ en: text, es: text, note_es: text })),
-  tips: z.array(z.object({ title_es: text, body_es: text })),
+  /** De una frase no se piden: inventaba reglas («let me know to call you»). */
+  tips: z.array(tip).default([]),
   mistakes: z.array(z.object({ wrong: text, right: text, why_es: text })),
   confusables: z.array(z.object({ word: text, difference_es: text })),
+  /** Otras maneras de decir lo mismo y cuándo va cada una. Solo las frases: a una palabra no se le piden. */
+  others: z.array(other).default([]),
 });
 export type AiEntry = z.infer<typeof AiEntry>;
 /**
  * Lo que se le pide al modelo. Lleva dos campos que la página no recibe y que lo hacen pensar antes de escribir: la lista de usos
  * (sin ella se dejaba «take the bus») y la frase española que causa cada error (sin ella inventaba errores que nadie comete).
+ * El registro va como texto libre y lo ordena `tidy`: gpt-oss a veces pone dos, y con una lista cerrada Groq tiraba la respuesta entera.
  */
 export const WordReply = z.object({
   uses_es: z.array(text),
-  ...AiEntry.shape,
+  ...AiEntry.omit({ others: true }).shape,
+  contexts: z.array(context.extend({ register: text })),
+  tips: z.array(tip),
   mistakes: z.array(z.object({ said_es: text, wrong: text, right: text, why_es: text })),
 });
+export const PhraseReply = z.object({ ...WordReply.omit({ tips: true }).shape, others: z.array(other) });
 
 const STYLE = "Español neutro de Latinoamérica, de tú, claro y sin adornos: nada de «coger», «vale» ni «tío», ni de términos de gramática («objeto directo», «participio», «presente perfecto», «cláusula»). Texto plano, sin Markdown. Dentro del español, lo que cites en inglés va entre «».";
+
+const ONE_REGISTER = `uno solo de estos: ${REGISTERS.join(", ")}.`;
 
 /** Ejemplos de las instrucciones que un modelo flojo devuelve tal cual, hable de la palabra que hable. */
 const OVERVIEWS = ["Algo que se mueve o funciona sin parar: una persona, una máquina, un negocio, el agua.", "Límite de tiempo que no se puede pasar."];
@@ -50,6 +65,7 @@ overview: la idea que une sus usos, en una frase por idioma. De «run»: «${OVE
 contexts: una entrada por cada uso de esa lista, en el mismo orden.
 - label: la situación en pocas palabras («Dirigir un negocio», «Managing a business»), no la traducción.
 - frequency: «muy común» para lo que se oye a diario.
+- register: ${ONE_REGISTER}
 - translations: de 1 a 3 equivalentes que se oigan en Latinoamérica, primero el más natural. Nunca dejes la palabra inglesa sin traducir, ni aquí ni en los ejemplos («Revisa la llanta», no «Revisa el tire»). Si se parece a una palabra española que significa otra cosa, no traduzcas con ella y adviértelo en tips: «eventually» es «al final», no «eventualmente».
 - meaning_es: qué pasa en esa situación y lo que la traducción no dice: el matiz, con quién o con qué se usa, la preposición si lleva una. «Estar a cargo de que algo funcione cada día: una tienda, un equipo, un evento. Al hablar suena más natural que «manage».»
 - meaning_en: lo mismo en inglés sencillo (A2-B1).
@@ -61,6 +77,63 @@ mistakes: hasta 3 errores típicos de hispanohablantes. said_es: una frase corri
 confusables: las 2 o 3 palabras entre las que más duda quien aprende y cuándo va cada una, como «manage» o «jog» con «run». Nunca otra forma de la misma palabra. Vacío solo si no hay ninguna.
 
 ${STYLE} Si no es una palabra ni una expresión del inglés, deja vacíos todos los textos y listas.`;
+
+const MY_BAD = "Admitir rápido un error pequeño, sin drama: suena relajado y sincero.";
+export const PHRASE_RULES = `Eres profesor de inglés de hispanohablantes de Latinoamérica. Recibes una frase corta en inglés, de las que se oyen en videos, y escribes su ficha para alguien que aprende: qué quiere decir quien la dice, en qué situaciones y qué más podría decir. Hablas de la frase entera, no de sus palabras una por una. Los ejemplos de estas reglas son de «my bad» y solo muestran el estilo: no copies ni uno.
+
+La persona confía en lo que escribes. Un significado o un uso inventado es el peor fallo.
+
+uses_es: antes que nada, las situaciones distintas en que se dice, en pocas palabras y de la más a la menos frecuente. Son distintas solo si en español se diría otra cosa. «My bad» tiene una. El sarcasmo no cuenta: casi cualquier frase lo admite. La mayoría de las frases tiene 1 o 2, y es mejor una segura que dos forzadas; 4 es el máximo.
+overview: qué se quiere decir con ella y en qué tono, en una frase por idioma. De «my bad»: «${MY_BAD}»
+
+contexts: una entrada por cada situación de esa lista, en el mismo orden.
+- label: la situación en pocas palabras («Al equivocarse en algo pequeño»), no la traducción.
+- frequency: «muy común» para lo que se oye a diario.
+- register: ${ONE_REGISTER}
+- translations: de 1 a 3 frases que diría un latinoamericano en ese momento, primero la más natural. Nunca palabra por palabra: «my bad» es «culpa mía», no «mi malo».
+- meaning_es: qué pasa ahí y lo que la traducción no dice: a quién se le dice, a qué se refieren «it» o «that», qué se suele contestar. Si con «it» o «this» habla de una cosa y no de una persona, dilo. «Reconoces que el error fue tuyo y sigues adelante. Se le dice a un amigo o a un compañero, que suele contestar «no worries». Para algo grave se queda corta.»
+- meaning_en: lo mismo en inglés sencillo (A2-B1).
+- examples: 2 frases o intercambios que se oirían en un video, de 14 palabras como mucho, con la frase entera dentro y algo más que muestre la situación. Si un nativo diría otra cosa ahí, no es un buen ejemplo. En español, como se diría de verdad.
+
+others: de 2 a 4 maneras distintas de decir lo mismo y con la misma fuerza, que se oigan a diario, con otras palabras y no con un cambio mínimo. en: la frase completa, lista para usarse; es: lo que se diría en español; note_es: cuándo va mejor que la original o qué cambia (más formal, más fuerte, entre amigos), en menos de 14 palabras.
+phrases: de 3 a 5 combinaciones muy usadas que comparten su palabra principal y se oyen en las mismas conversaciones, no cualquier modismo que la lleve. No la misma frase con una coletilla («my bad, sorry») ni las de others. note_es: cuándo se usan, en menos de 12 palabras.
+mistakes: si la frase que recibes tiene un error de inglés, va primero: wrong, la frase tal como llegó; right, corregida; why_es, la razón como se la dirías a un amigo. En ese caso explica la corregida y úsala en los ejemplos. El habla informal («gonna», «ain't», sin mayúsculas ni punto) no es error. Después, hasta 2 calcos típicos de hispanohablantes al querer decir esta frase: said_es, la frase en español que lleva a él; wrong tiene que ser de verdad incorrecto, no solo menos natural. Si no hay, lista vacía.
+confusables: hasta 3 frases que se le parecen al leerlas u oírlas pero significan otra cosa, y qué dice cada una. Los sinónimos no van aquí. Si no hay, lista vacía.
+
+${STYLE} Si no es una frase en inglés, deja vacíos todos los textos y listas.`;
+
+// --- Una palabra o frase en español: cómo se dice en inglés. Aquí el orden también lo hace pensar: primero el caso y luego la opción.
+const way = z.object({ when_es: text, en: text, note_es: text, register: text, examples: z.array(z.object({ es: text, en: text })) });
+export const SpanishReply = z.object({
+  means_es: text,
+  cases_es: z.array(text),
+  ways: z.array(way),
+  phrases: z.array(z.object({ es: text, en: text, note_es: text })),
+});
+
+const LLEVAR = "Mover algo o a alguien a otro lugar; también tener algo puesto o contar el tiempo que pasa.";
+export const SPANISH_RULES = `Eres profesor de inglés de hispanohablantes de Latinoamérica, sobre todo de Colombia. Recibes una palabra o frase corta en español y respondes a «¿cómo se dice esto en inglés?»: las maneras que de verdad se usan y cuándo va cada una. Los ejemplos de estas reglas son de «llevar» y solo muestran el estilo: no los copies.
+
+La persona confía en lo que escribes. Lo peor es inventar: una opción que un nativo no diría ahí, un modismo español pasado al inglés palabra por palabra o una frase española que nadie dice. El diccionario que llega con la palabra es un apoyo: puede traer opciones raras y puede faltarle la más común. Lo que venga con «Seguro» es cierto y va primero: cada opción inglesa que dé tiene su fila en ways, con su propia situación.
+
+means_es: qué significa en español, en una o dos frases. Si en Colombia quiere decir algo distinto que en otros países, dilo nombrándolos y empieza por Colombia. De «llevar»: «${LLEVAR}»
+cases_es: antes de traducir, las situaciones distintas en que se dice hoy, en pocas palabras y de la más a la menos común. Las que ya solo salen en los diccionarios no cuentan. Repasa las que existan: dicho de una cosa, de cómo es una persona, de cómo se ve, de la comida o de la salud; como respuesta, para empezar a hablar o para saludar; en jerga.
+
+ways: de 1 a 8, de la más a la menos común, y ninguna situación de esa lista sin la suya. 4 seguras valen más que 8 dudosas.
+- when_es: la situación, en 5 palabras como mucho. Ni la traducción ni gramática («calificar un sustantivo»).
+- en: UNA sola opción, como se escribiría en un buscador: «take», no «take, carry». Dos opciones son dos filas. En la forma que se oye al hablar: «tengo miedo» es «I'm scared», así que para «miedo» va antes «scared» que «fear». Verbos sin «to» delante, sin «someone» ni «something» al final, sin paréntesis. Traduce justo lo que se buscó y no el resto del ejemplo: en «llévate el saco, que hace frío», «cold» no es «llevar». Si se buscó una frase completa, otra frase completa que se pueda decir tal cual. No repitas opción ni pongas dos que solo cambian la estructura («I feel…», «It makes me feel…»).
+- note_es: a qué se refiere y qué la distingue de las otras: con quién, con qué cosas, qué tono, qué preposición lleva. Escrita como se lo dirías a un amigo: «Con ropa, gafas o joyas», nunca «Verbo transitivo usado con prendas».
+- register: ${ONE_REGISTER}
+- examples: UNA frase completa de una conversación, de 5 a 12 palabras. es: algo que un colombiano diría de verdad, con lo que se buscó, no con otra palabra de su familia. en: primero piensa cómo lo diría un nativo; si no usa esta opción con naturalidad («I feel shy to ask», «I feel sorry for seeing»), cambia la frase entera hasta que sí. Tiene que decir todo lo que dice la española: de «—¿Quieres café? —Bueno.» no puede quedar solo «Okay».
+Así empezaría «llevar»:
+Mover algo a otro lugar | take | Alejándolo de donde estás; si lo acercas a quien te oye, es «bring». | Llévale este café a tu mamá. = Take this coffee to your mom.
+Ropa que tienes puesta | wear | Con ropa, gafas, joyas o perfume. | Siempre lleva gafas oscuras. = She always wears sunglasses.
+Tiempo que ha pasado | have been | Cuenta el tiempo hasta hoy; no se usa «take». | Llevo dos años aquí. = I have been here for two years.
+Si no hay equivalente directo, da lo que un nativo diría en esa situación y explícalo en note_es.
+
+phrases: de 3 a 6 expresiones conocidas que llevan lo que se buscó y significan algo como unidad, con lo que se dice de verdad en inglés: «llevarse bien» es «get along»; «dejarse llevar», «get carried away». No frases sueltas armadas con ella («llevo un libro») ni un ejemplo repetido. De 6 palabras como mucho. Si se buscó una frase, sirven las que comparten su palabra principal. note_es: cuándo se usa, en menos de 12 palabras.
+
+${STYLE} Los ejemplos sí pueden sonar a Colombia si lo que se buscó es de allá. Si lo que recibes no es español, deja vacíos todos los textos y listas.`;
 
 // --- Explicación de un texto. Cada frase va por su número y no se repite: el original ya se tiene y así no puede cambiar.
 export const TextReply = z.object({
@@ -128,7 +201,8 @@ function tidy(v: unknown, key = ""): unknown {
   if (Array.isArray(v)) return v.map((x) => tidy(x, key));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tidy(x, k)]));
   if (typeof v !== "string") return v;
-  const s = v.normalize("NFC").replace(/[\u2010\u2011]/g, "-").replace(/\*\*|`/g, "").replace(/[\s\u202F]+/g, " ").trim();
+  const s = v.normalize("NFC").replace(/[\u2010\u2011]/g, "-").replace(/\*\*|`/g, "").replace(/\*([^*]+)\*/g, /_es$/.test(key) ? "«$1»" : "$1").replace(/[\s\u202F]+/g, " ").trim();
+  if (key === "register") return REGISTERS.find((r) => r === s.toLowerCase().split(/[^\p{L}]+/u)[0]) ?? (/^(?:coloquial|familiar)/i.test(s) ? "informal" : "neutro");
   // «No aplica» en una explicación es un campo vacío; en una traducción («none») es la respuesta
   if (/_es$|^connected$/.test(key) && /^(?:n\/?a|none|null|ningun[oa]|no aplica|vacío|""|«»|[-—.]*)\.?$/i.test(s)) return "";
   return /(?:^|_)es$/.test(key)
@@ -184,37 +258,107 @@ const FILLERS = new Set("a an the be do doing have to of and or not someone some
 export const contains = (sentence: string, piece: string) => wordsOf(piece).filter((w) => !FILLERS.has(w)).every((w) => uses(sentence, w));
 
 /** Lo que dice el diccionario, para que la IA explique eso y no parta de cero. */
-export function wordRequest(word: string, d?: WordData): string {
+export function wordRequest(word: string, d?: WordData, phrase = false): string {
   const flat = (s: Sense): Sense[] => (s.children.length ? s.children.flatMap(flat) : [s]);
   const senses = (d?.entries ?? []).flatMap((e) => e.senses.flatMap(flat).filter((s) => !s.old && !s.formOf).slice(0, 5).map((s) => `${e.pos}: ${s.def.slice(0, 90)}`)).slice(0, 12);
-  return [`Palabra o expresión: «${word}»`, ...(d?.translations.length ? [`En español: ${d.translations.slice(0, 8).join(", ")}`] : []), ...(senses.length ? [`En inglés:\n${senses.join("\n")}`] : [])].join("\n");
+  return [`${phrase ? "Frase" : "Palabra o expresión"}: «${word}»`, ...(d?.translations.length ? [`En español: ${d.translations.slice(0, 8).join(", ")}`] : []), ...(senses.length ? [`En inglés:\n${senses.join("\n")}`] : [])].join("\n");
 }
 
-/** La ficha limpia y sin lo que no sirve. `spanish`: lo que da el diccionario, si contestó. `undefined` si no hay nada aprovechable; `null` si el modelo no reconoce la palabra. */
-export function readEntry(raw: unknown, word: string, spanish: string[] = []): AiEntry | null | undefined {
+/** Lo mismo para lo que se busca en español. */
+export function spanishRequest(word: string, d?: SpanishData): string {
+  // Pocas: las últimas son antiguas, y con ellas «pena» acababa siendo un collar
+  const means = (d?.meanings ?? []).flatMap((m) => m.senses.slice(0, 3).map((s) => `${m.pos}: ${s.text.slice(0, 100)}`)).slice(0, 4);
+  const ways = (d?.ways ?? []).slice(0, 12).map((w) => (w.when_es ? `${w.en} (${w.when_es.slice(0, 50)})` : w.en));
+  const [fake, [, real, ours] = []] = Object.entries(FALSE_FRIENDS).find(([, [like]]) => same(like, word)) ?? [];
+  return [
+    `Palabra o frase en español: «${word}»`, ...(means.length ? [`Significa:\n${means.join("\n")}`] : []), ...(ways.length ? [`En inglés: ${ways.join("; ")}`] : []),
+    ...(d?.english ? [`En inglés también existe «${d.english.word}» y significa: ${d.english.translations.slice(0, 4).join(", ")}`] : []),
+    ...(fake ? [`Seguro: se dice «${ours}». La inglesa «${fake}» se parece, pero significa «${real}»: no la pongas.`] : []),
+    ...hintsFor(word).map((hint) => `Seguro: ${hint}`),
+  ].join("\n");
+}
+
+/** Sin las opciones que dicen lo mismo que una anterior. */
+const once = <T,>(all: T[], key: (x: T) => string): T[] => all.filter((x, i) => all.findIndex((y) => same(key(x), key(y))) === i);
+
+/** La ficha limpia y sin lo que no sirve. `spanish`: lo que da el diccionario, si contestó. `phrase`: es una frase, y en los ejemplos tiene que ir entera. `undefined` si no hay nada aprovechable; `null` si el modelo no reconoce la palabra. */
+export function readEntry(raw: unknown, word: string, spanish: string[] = [], phrase = false): AiEntry | null | undefined {
   const r = AiEntry.safeParse(tidy(raw));
   if (!r.success) return undefined;
   const e = r.data;
   if (!e.contexts.length && !e.overview_es) return null;
   // «Revisa el tire»: dejó la palabra sin traducir. «Hotel» o «no», en cambio, también son español
-  const own = ` ${wordsOf(word).join(" ")} `, shared = !spanish.length || own.length < 5 || ES.has(own.trim()) || spanish.some((t) => ` ${wordsOf(t).join(" ")} `.includes(own));
+  const own = ` ${wordsOf(word).join(" ")} `, shared = (!phrase && !spanish.length) || own.length < 5 || ES.has(own.trim()) || spanish.some((t) => ` ${wordsOf(t).join(" ")} `.includes(own));
   const raw_es = (s: string) => !shared && ` ${wordsOf(s.replace(/«[^»]*»/g, "")).join(" ")} `.includes(own);
   // «eventually» no es «eventualmente», aunque la IA a veces lo ponga
   const fake = FALSE_FRIENDS[word.toLowerCase()]?.[0].replace(/ \(.*/, "") ?? "";
+  // Si la frase venía con un error, los ejemplos llevan la corregida
+  const right = phrase ? [word, ...e.mistakes.filter((m) => same(m.wrong, word)).map((m) => m.right)] : [];
+  const shows = (s: string) => (phrase ? right.some((p) => contains(s, p)) : uses(s, word));
   const entry: AiEntry = {
     ...e,
-    overview_es: OVERVIEWS.some((o) => same(o, e.overview_es)) && !/^(run|deadline)$/i.test(word) ? "" : e.overview_es,
+    overview_es: [...OVERVIEWS, MY_BAD].some((o) => same(o, e.overview_es)) && !/^(run|deadline|my bad)$/i.test(word) ? "" : e.overview_es,
     contexts: e.contexts
-      .map((c) => ({ ...c, translations: c.translations.filter((t) => t && !raw_es(t) && !same(t, fake)), examples: c.examples.filter((x) => x.es && !raw_es(x.es) && !same(x.en, x.es) && uses(x.en, word)) }))
+      .map((c) => ({ ...c, translations: c.translations.map((t) => (phrase ? t.replace(/ ?\([^)]*\)/g, "") : t)).filter((t) => t && !raw_es(t) && !same(t, fake)), examples: c.examples.filter((x) => x.es && !raw_es(x.es) && !same(x.en, x.es) && shows(x.en)) }))
       .filter((c) => c.label_es && c.meaning_es && c.examples.length && c.translations.length),
     phrases: e.phrases.filter((p) => p.en && p.es && !raw_es(p.es) && !same(p.en, p.es) && uses(p.en, word)),
     tips: e.tips.filter((t) => t.title_es && t.body_es),
     mistakes: e.mistakes.filter((m) => m.right && m.why_es && m.wrong && !same(m.wrong, m.right) && (uses(m.right, word) || uses(m.wrong, word))),
-    confusables: e.confusables.filter((c) => c.difference_es && c.word && !same(c.word, word) && !irregular(word.toLowerCase(), c.word.toLowerCase(), FORMS)),
+    confusables: e.confusables.filter((c) => c.difference_es && c.word && !same(c.word.replace(/\([^)]*\)/g, ""), word) && !irregular(word.toLowerCase(), c.word.toLowerCase(), FORMS)),
+    others: once(e.others.filter((o) => o.en && o.es && !right.some((p) => same(o.en, p)) && leaning(o.en) <= 0 && leaning(o.es) >= 0), (o) => o.en),
   };
   const said = [e.overview_es, ...entry.contexts.flatMap((c) => [c.meaning_es, ...c.examples.map((x) => x.es)]), ...entry.tips.map((t) => t.body_es)];
   // Si hubo que quitar más de la mitad, el resto tampoco es de fiar
   return entry.contexts.length > 0 && entry.contexts.length >= e.contexts.length / 2 && leaning(said.join(" ")) >= 0 ? entry : undefined;
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
+/** Verbos que cambian tanto («hizo», «fue») que buscarlos no dice nada. */
+const SHIFTY = new Set("ser estar haber hacer tener decir poder querer venir poner saber dar ir ver oir caer traer irse hacerse darse ponerse".split(" "));
+/** Escribe igual lo que cambia al conjugar: «contar» y «cuento», «pedir» y «pido», «buscar» y «busqué». «Bueno» y «bien» siguen siendo distintas. */
+const bones = (w: string) => plain(w).replace(/qu|z/g, "c").replace(/gu(?=[ei])|g/g, "j").replace(/ue|u/g, "o").replace(/ie|i/g, "e");
+/** ¿Lleva la frase española lo que se buscó, en cualquiera de sus formas? Aproximado: basta la mitad de sus palabras con significado. */
+export function usesSpanish(sentence: string, asked: string): boolean {
+  const all = wordsOf(asked), main = all.filter((w) => !ES.has(w) && w.length > 2 && !SHIFTY.has(plain(w))), said = wordsOf(sentence).map((w) => [plain(w), bones(w)]);
+  if (all.length === 1 && SHIFTY.has(plain(all[0]))) return true;
+  const need = main.length ? main : all;
+  const found = need.filter((w) => { const stem = bones(w.replace(/(?<=\p{L}{2})(?:[aeiíáé]r(?:se)?|[aeo]s?)$/u, "")); return said.some(([p, b]) => p === plain(w) || (stem.length > 1 && b.startsWith(stem))); });
+  return found.length >= need.length / 2;
+}
+
+const joined = (s: string) => ` ${wordsOf(s).join(" ")} `;
+/** Una opción por fila: «hot, sexy» son dos. «More or less» no se parte, porque los ejemplos la dicen entera. */
+function options(en: string, examples: Pair[]): string[] {
+  const whole = (s: string) => examples.some((x) => joined(x.en).includes(joined(s)));
+  // «to feel sorry for someone» se busca como «feel sorry for»
+  const bare = (s: string) => {
+    const t = s.replace(/\([^)]*\)|(?:\.\.\.|…)$/g, " ").replace(/\s+/g, " ").trim();
+    return whole(t) ? t : t.replace(/^to (?=\p{L})/iu, "").replace(/(?<=\p{L}) (?:someone|somebody|something|sb|sth|doing something)$/iu, "");
+  };
+  return (whole(en) ? [en] : en.split(/\s*(?:[,;/|]|\bor\b)\s*/)).map(bare).filter(Boolean);
+}
+
+const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Lo mismo que `readEntry`, para lo que se busca en español. `known`: las opciones del diccionario, si contestó. */
+export function readSpanishEntry(raw: unknown, word: string, known: string[] = []): AiSpanish | null | undefined {
+  const r = SpanishReply.safeParse(tidy(raw));
+  if (!r.success) return undefined;
+  const { cases_es, ...e } = r.data;
+  if (!e.ways.length && !e.means_es) return null;
+  const english = (s: string) => s !== "" && !/[ñ¿¡]/i.test(s) && leaning(s) <= 0;
+  // «Actual» no se dice «actual», aunque se escriba igual; «hotel» sí, y el diccionario lo confirma
+  const fake = (en: string) => { if (same(en, word) && known.length && !known.some((k) => same(k, en))) return true; const like = FALSE_FRIENDS[en.toLowerCase()]?.[0]; return like !== undefined && same(like, word); };
+  const all = e.ways.flatMap((w) => options(w.en, w.examples).map((en): Way => ({ ...w, register: w.register as Way["register"], en, when_es: big(w.when_es.replace(/\.$/, "")), note_es: big(w.note_es), examples: w.examples.filter((x) => english(x.en) && x.es && leaning(x.es) >= 0 && !same(x.en, x.es) && wordsOf(x.en).length * 3 >= wordsOf(x.es).length && contains(x.en, en) && usesSpanish(x.es, word)) })));
+  const good = all.filter((w) => w.when_es && english(w.en) && !fake(w.en) && w.examples.length);
+  const out: AiSpanish = {
+    means_es: same(e.means_es, LLEVAR) && !same(word, "llevar") ? "" : big(e.means_es),
+    ways: once(good, (w) => w.en).slice(0, 8),
+    // Lo que lleva una coma o es largo es una frase suelta que armó para rellenar
+    phrases: once(e.phrases.map((p) => ({ ...p, es: p.es.split(" / ")[0] })).filter((p) => p.es && !good.some((w) => w.examples.some((x) => same(x.es, p.es))) && wordsOf(p.es).length < 8 && (/,/.test(word) || !/,/.test(p.es)) && english(p.en) && !same(p.es, p.en) && !same(p.es, word) && usesSpanish(p.es, word)), (p) => p.es).map((p) => ({ ...p, en: p.en.replace(/^to (?=\p{Ll})/u, ""), note_es: big(p.note_es) })),
+  };
+  const said = [out.means_es, ...out.ways.flatMap((w) => [w.when_es, w.note_es, ...w.examples.map((x) => x.es)])];
+  return out.means_es && good.length && good.length >= all.length / 2 && leaning(said.join(" ")) >= 0 ? out : undefined;
 }
 
 type Explained = TextAnalysis["sentences"][number];

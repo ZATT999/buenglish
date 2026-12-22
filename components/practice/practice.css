@@ -28,10 +28,6 @@ html:has(.practice[open]) { scrollbar-gutter: stable; }
 
 /* ---------- El botón de grabar ---------- */
 .record { display: inline-flex; align-items: center; gap: 1.5rem; margin-top: calc(var(--r) / 2); }
-.disc { position: relative; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; border-radius: 50%; background: var(--en); color: var(--black); }
-/* Crece con la voz: se ve que está oyendo aunque la frase larga tape los puntos */
-.disc::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--en); border-radius: 50%; opacity: calc(var(--level) * .8); transform: scale(calc(1 + var(--level) * .3)); transition: transform .1s, opacity .1s; }
-.disc .icon { width: 1.75rem; height: 1.75rem; }
 .record .name { font-size: var(--l); font-weight: 300; color: var(--ui); }
 .record[aria-disabled="true"] { cursor: default; }
 @media (hover: hover) { .record:not([aria-disabled="true"]):hover .name { color: var(--en); } }

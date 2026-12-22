@@ -58,6 +58,7 @@ test("formas débiles, y plenas donde se dicen plenas", () => all([
   ["I know that you like that song.", "aɪ ˈnoʊ ðət juː ˈlaɪk ˈðæt ˈsɔŋ"],
   ["There are two over there.", "ðɛɹ ɑːɹ ˈtuː ˈoʊvɚ ˈðɛɹ"],
   ["I used to have a dog.", "aɪ ˈjuːst tə ˈhæv ə ˈdɑːɡ"],
+  ["A little penalty.", "ə ˈlɪɾəl ˈpɛnəlti"], // tras «l» la «t» no se ablanda
 ]));
 
 test("británico", () => all([

@@ -10,6 +10,7 @@ import { useGet } from "@/lib/use-get";
 import { accent as preferred, folds } from "@/lib/device";
 import { En, More, WordLink } from "./bits";
 import { Fold } from "./Fold";
+import { Forms } from "./Forms";
 import { Said } from "./Said";
 import { labelsOf, Pair } from "./Uses";
 import { VoiceNote } from "./Voice";
@@ -17,10 +18,10 @@ import { VoiceNote } from "./Voice";
 type Props = { data: WordData; ai: AiState; mark: RegExp };
 
 /** Un renglón de la ficha que recuerda, para todas las palabras, si la persona lo prefiere abierto. */
-function Section({ id, title, side, children }: { id: string; title: string; side: ReactNode; children: ReactNode }) {
+export function Section({ id, title, side, onOpen, children }: { id: string; title: string; side: ReactNode; onOpen?: () => void; children: ReactNode }) {
   const open = folds.use();
   const now = open[id] ?? id === "frases";
-  return <Fold title={title} side={<span className="peek">{side}</span>} open={now} onToggle={(o) => o !== now && folds.set({ ...folds.get(), [id]: o })}>{children}</Fold>;
+  return <Fold title={title} side={<span className="peek">{side}</span>} open={now} onToggle={(o) => { if (o) onOpen?.(); if (o !== now) folds.set({ ...folds.get(), [id]: o }); }}>{children}</Fold>;
 }
 const Row = ({ title, children }: { title: string; children: ReactNode }) => <div className="cols plain"><span>{title}</span><span className="side">{children}</span></div>;
 const list = (words: string[]) => words.map((w, i) => <Fragment key={w}>{i > 0 && ", "}<WordLink w={w} /></Fragment>);
@@ -45,7 +46,6 @@ export function Spanish({ data }: { data: WordData }) {
 export function Everything({ data, ai, mark }: Props) {
   const accent = preferred.use();
   const ipa = data[accent] ?? data.us ?? data.uk;
-  const forms = data.entries.flatMap((e) => e.forms).filter((f, i, all) => f.word !== data.word && all.findIndex((g) => g.word === f.word) === i);
   const same = (pick: "synonyms" | "antonyms") => [...new Set(data.entries.flatMap((e) => e[pick]))].filter((w) => w !== data.word).slice(0, 8);
   // En una palabra con decenas de sentidos, un sinónimo suelto no se sabe de cuál es
   const clear = count(data.entries.flatMap((e) => e.senses)) <= 20;
@@ -55,7 +55,7 @@ export function Everything({ data, ai, mark }: Props) {
       {ipa && <Sounds ipa={ipa} />}
       <Phrases data={data} ai={ai} mark={mark} />
       <Tips data={data} ai={ai} mark={mark} />
-      {forms.length > 0 && <Row title="Formas"><span className="forms">{forms.map((f) => <span key={f.word}><small>{f.label}</small> <WordLink w={f.word} /></span>)}</span></Row>}
+      <Forms data={data} />
       {alike.length > 0 && <Row title="Se parecen">{list(alike)}</Row>}
       {against.length > 0 && <Row title="Lo contrario">{list(against)}</Row>}
       <English data={data} mark={mark} />
@@ -89,10 +89,11 @@ function Phrases({ data, ai, mark }: Props) {
   known.forEach((p) => has.add(p.en.toLowerCase()));
   const others = data.expressions.filter((e) => !has.has(e.toLowerCase())).slice(0, 14);
   const all: { en: string; es: string; note?: string }[] = [...fromAi.map((p) => ({ en: p.en, es: p.es, note: p.note_es })), ...data.examples.slice(0, 4), ...known, ...data.examples.slice(4)];
-  if (!all.length && !others.length && !data.companions.length) return null;
+  // Mientras la IA escribe no se enseñan: al llegar las suyas, se iría de la vista lo que se estuviera leyendo
+  if (ai.phase === "writing" || (!all.length && !others.length && !data.companions.length)) return null;
   return (
     <Section id="frases" title="Frases típicas" side={[...known.map((p) => p.en), ...others, ...data.companions].slice(0, 3).join(", ")}>
-      <ul className="examples"><More items={all} max={5}>{(p) => <li key={p.en}><Pair {...p} mark={mark} /></li>}</More></ul>
+      <ul className="examples"><More id="frases" items={all} max={5}>{(p) => <li key={p.en}><Pair {...p} mark={mark} /></li>}</More></ul>
       {others.length > 0 && <p className="ui run">Otras: {list(others)}</p>}
       {data.companions.length > 0 && <p className="ui run">Suele ir así: {data.companions.map((c, i) => <Fragment key={c}>{i > 0 && ", "}<En text={c} /></Fragment>)}</p>}
     </Section>
@@ -151,7 +152,7 @@ function English({ data, mark }: { data: WordData; mark: RegExp }) {
   const n = count(data.entries.flatMap((e) => e.senses));
   if (!n) return null;
   return (
-    <Fold title="En inglés" side={n === 1 ? "Su definición" : `Los ${n} significados del diccionario`}>
+    <Fold id="en inglés" title="En inglés" side={n === 1 ? "Su definición" : `Los ${n} significados del diccionario`}>
       {data.entries.map((e, i) => (
         <section key={i} className="kind">
           <h3 className="label">{posEs(e.pos)}</h3>

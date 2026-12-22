@@ -1,13 +1,15 @@
 import { after } from "next/server";
-import { cacheFor, cleanWord, lookup, settled, SourceDown } from "@/lib/dictionary";
+import { cacheFor, search, settled, SourceDown } from "@/lib/dictionary";
 
 export const maxDuration = 30;
 
+/** `en`: quiere la inglesa aunque esa palabra se use más en español («sin», «pie»). */
 export async function GET(req: Request) {
-  const input = cleanWord(new URL(req.url).searchParams.get("w"));
-  if (!input) return Response.json({ error: "Escribe una palabra o una frase corta, sin números ni símbolos." }, { status: 400 });
+  const params = new URL(req.url).searchParams;
   try {
-    const { partial, ...res } = await lookup(input);
+    const found = await search(params.get("w"), params.has("en"));
+    if (!found) return Response.json({ error: "Escribe una palabra o una frase corta." }, { status: 400 });
+    const { partial, ...res } = found;
     if (partial) after(settled);
     return Response.json(res, { headers: cacheFor(partial) });
   } catch (e) {

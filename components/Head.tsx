@@ -1,15 +1,21 @@
 "use client";
+import type { CSSProperties } from "react";
 import { accent as preferred } from "@/lib/device";
 import { practice } from "@/lib/practice";
+import { kindsOf, when } from "@/lib/forms";
+import { asGloss, isSaying } from "@/lib/labels";
 import { respell } from "@/lib/pronunciation";
-import type { WordData, WordResponse } from "@/lib/types";
-import { useGet } from "@/lib/use-get";
-import { WordLink } from "./bits";
+import type { WordData } from "@/lib/types";
+import { useSaid } from "@/lib/text-said";
+import { useWord } from "@/lib/use-word";
+import { between, quoted, WordLink } from "./bits";
 import { Icon } from "./icons";
 import { Said } from "./Said";
 import { Say } from "./Voice";
+import { Sounds } from "./Way";
 
-const longest = (w: string) => Math.max(4, ...w.split(/[ -]/).map((s) => s.length));
+/** El tamaño del título: una palabra llena el renglón; una frase larga cabe en dos. */
+export const size = (w: string) => ({ "--n": Math.max(4, ...w.split(/[ -]/).map((s) => s.length), w.length > 14 ? Math.ceil(w.length / 2) + 1 : 0) }) as CSSProperties;
 
 /** Si es una forma de otra palabra, cuál. */
 export function lemmaOf(d: WordData): { word: string; relation: string } | undefined {
@@ -30,15 +36,19 @@ function Twin({ word, twin, accent }: { word: string; twin: NonNullable<WordData
   );
 }
 
-/** La palabra, cómo suena, qué significa y los botones para oírla. Sin `data` pinta lo mismo en blanco, para que nada salte. */
-export function Head({ word, data }: { word: string; data?: WordData }) {
+/** Lo buscado, cómo suena, qué significa y los botones para oírlo. Sin `data` pinta lo mismo en blanco, para que nada salte.
+    `means`: lo que dijo la IA de una frase que no está en el diccionario; `undefined` mientras la escribe. */
+export function Head({ word, data, means }: { word: string; data?: WordData; means?: string[] }) {
   const accent = preferred.use();
   const lemma = data && lemmaOf(data);
   // «ran» casi nunca trae traducción propia: se muestra la de «run»
-  const base = useGet<WordResponse>(lemma && !data.translations.length ? `/api/word?w=${encodeURIComponent(lemma.word)}` : undefined).data;
+  const base = useWord(lemma && !data.translations.length ? lemma.word : undefined).data;
   const own = data ? glossOf(data) : [];
-  const gloss = !own.length && base?.found ? glossOf(base.data) : own;
+  const phrase = data?.phrase === true, saying = data !== undefined && isSaying(data);
+  const gloss = own.length ? own : base?.found ? glossOf(base.data) : saying ? (means ?? []).map((t) => asGloss(t, word)) : (means ?? []);
   const ipa = data && (data[accent] ?? data.us ?? data.uk);
+  // Lo que el diccionario no trae se calcula: «what's going on» no puede quedar sin sonido. De «becuase», el de «because»
+  const aloud = lemma?.relation === "escritura incorrecta" ? lemma.word : word, { said, error: mute, retry } = useSaid(data && !ipa ? [aloud] : []), spoken = said(aloud);
   const clip = (a: "us" | "uk") => data?.audio.find((c) => c.accent === a)?.url;
   const listen = (a: "us" | "uk", name: string) => (
     <Say className="act" text={word} accent={a} url={clip(a)} pressed={accent === a} label={`Escuchar «${word}», ${name}`} onPlay={() => preferred.set(a)}>{name}</Say>
@@ -46,14 +56,19 @@ export function Head({ word, data }: { word: string; data?: WordData }) {
 
   return (
     <header className="head" aria-busy={!data}>
-      <h1 lang="en" style={{ "--n": longest(word) } as React.CSSProperties}>{word}</h1>
+      <h1 lang="en" style={size(word)}>{word}</h1>
       <p className="big sounds-like">
-        {ipa ? <><Said say={respell(ipa)} /> <span className="ipa" lang="en-fonipa">{ipa}</span></> : data ? <span className="ui">Escúchala: su pronunciación escrita no está en el diccionario</span> : <span className="ui wait">Buscando…</span>}
+        {ipa ? <><Said say={respell(ipa)} ipa={/ .*ˈ|ˈ.* /.test(ipa) ? ipa : undefined} /> <span className="ipa" lang="en-fonipa">{ipa}</span></>
+          : !data ? <span className="ui wait">Buscando…</span>
+          : spoken ? <Sounds words={spoken} ipa />
+          : mute ? <span className="ui">{mute} <button type="button" className="link" onClick={retry}>Reintentar</button></span>
+          : <span className="ui wait">Preparando cómo suena…</span>}
       </p>
       {lemma && <p className="big ui">{lemma.relation[0].toUpperCase() + lemma.relation.slice(1)} de <WordLink w={lemma.word} /></p>}
-      {(gloss.length > 0 || !data) && <p className="big es">{gloss.join(", ") || "\u00a0"}</p>}
+      {(gloss.length > 0 || !data || (phrase && !means)) && <p className="big es">{gloss.length ? gloss.map((g, i) => <span key={g}>{i > 0 && between(saying)}<WordLink w={g} es /></span>) : "\u00a0"}</p>}
+      {lemma && kindsOf(lemma.relation).map((k) => <p key={k} className="ui too">{quoted(when(k, lemma.word, word))}</p>)}
       {data?.twin && <Twin word={word} twin={data.twin} accent={accent} />}
-      {data?.spanishToo && <p className="ui too">También es español: <span className="es">{data.spanishToo.word}</span> es <WordLink className="en" w={data.spanishToo.meanings[0].text.split(/[,;]/)[0]} /></p>}
+      {data?.spanishToo && <p className="ui too">También es español: <span className="es">{data.spanishToo.word}</span> es <span lang="en" className="en">{data.spanishToo.meanings[0].text.split(/[,;]/)[0]}</span>. <WordLink w={data.spanishToo.word} es className="link">Verla en español</WordLink></p>}
       <div className="acts">
         {listen("us", "EE. UU.")}
         {listen("uk", "Reino Unido")}

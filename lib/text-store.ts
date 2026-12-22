@@ -2,7 +2,7 @@
 // El texto de la persona, lo que la IA ya explicó de él y cómo lo está viendo. Vive fuera de la pantalla: al volver de una ficha todo sigue igual.
 import { useSyncExternalStore } from "react";
 import { accessCode, drop, read, remember, write } from "./device.ts";
-import { goText } from "./nav.ts";
+import { go, TEXT } from "./nav.ts";
 import { MAX_TEXT, splitSentences } from "./sentences.ts";
 import { looksSpanish } from "./text-spanish.ts";
 import type { TextAnalysis } from "./types.ts";
@@ -43,12 +43,9 @@ const isDoc = (d: Doc) => typeof d?.text === "string" && typeof d.summary === "s
 const docs = () => { const all = read<Doc[]>(DONE); return Array.isArray(all) ? all.filter(isDoc) : []; };
 const docOf = (text: string): Doc => docs().find((d) => d.text === text) ?? { text, summary: "", explained: {} };
 function load(): State {
-  const text = read<string>(LAST), saw = read<{ look: Look; script: Script }>(LOOK);
+  const text = read<string>(LAST), saw = read<{ script: Script }>(LOOK);
   const doc = docOf(typeof text === "string" ? text : "");
-  return {
-    ...empty, doc, lines: splitSentences(doc.text),
-    look: saw?.look === "said" || saw?.look === "text" ? saw.look : "both", script: saw?.script === "ipa" ? "ipa" : "easy",
-  };
+  return { ...empty, doc, lines: splitSentences(doc.text), script: saw?.script === "ipa" ? "ipa" : "easy" };
 }
 function keep(doc: Doc) {
   const all = [doc, ...docs().filter((d) => d.text !== doc.text)].slice(0, KEEP);
@@ -56,16 +53,17 @@ function keep(doc: Doc) {
 }
 
 /** Guarda el texto y pasa a la pantalla «Texto». */
-export function openText(text: string, replace = false) {
+export function openText(text: string) {
   const t = text.trim();
   if (t && t !== get().doc.text) {
     running?.abort();
     write(LAST, t);
     tried = "";
-    set({ doc: docOf(t), lines: splitSentences(t), open: {}, asking: undefined, queue: [], failed: undefined });
+    // Un texto nuevo se ve entero, aunque el anterior se estuviera viendo solo por su sonido
+    set({ doc: docOf(t), lines: splitSentences(t), look: "both", slow: false, open: {}, asking: undefined, queue: [], failed: undefined });
   }
   if (get().lines.length) remember({ w: t, es: "", n: get().lines.length });
-  goText(replace);
+  go(TEXT);
 }
 export function forgetTexts() {
   running?.abort();
@@ -77,7 +75,7 @@ export function forgetTexts() {
 
 export function see(p: Partial<Pick<State, "look" | "script" | "slow">>) {
   set(p);
-  write(LOOK, { look: get().look, script: get().script });
+  write(LOOK, { script: get().script });
 }
 export const toggle = (i: number, p: Open) => set({ open: { ...get().open, [i]: { ...get().open[i], ...p } } });
 

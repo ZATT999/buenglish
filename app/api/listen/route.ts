@@ -37,7 +37,7 @@ function silent(buf: ArrayBuffer, { at, bytes, bits }: { at: number; bytes: numb
   return true;
 }
 
-/** Lo que entendería alguien que no sabe qué frase se quería decir. Si no se oye ninguna voz, `text` llega vacío. */
+/** Lo que entendería alguien que no sabe qué frase se quería decir. Si no se oye ninguna voz, `text` llega vacío. Se espera inglés; con `lang=auto`, inglés o español. */
 export async function POST(req: Request) {
   try {
     if (Number(req.headers.get("content-length")) > BYTES) throw tooBig();
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
     if (!wav) throw new AiError("La grabación debe ser un archivo WAV.", 415);
     if (wav.seconds > SECONDS + 0.5) throw new AiError(`La grabación dura ${Math.round(wav.seconds)} segundos y el máximo es ${SECONDS}. Graba una frase cada vez.`, 413);
     if (wav.seconds < 0.3) throw new AiError("La grabación quedó muy corta. Graba la frase completa.", 400);
-    const heard = silent(buf, wav) ? { text: "", words: [] } : await hear(new Blob([buf], { type: "audio/wav" }), req.signal);
+    const heard = silent(buf, wav) ? { text: "", words: [] } : await hear(new Blob([buf], { type: "audio/wav" }), req.signal, form?.get("lang") === "auto");
     return Response.json(heard, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return failure(e);

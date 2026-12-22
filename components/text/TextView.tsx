@@ -1,14 +1,15 @@
 "use client";
 import "./text.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { fillBox } from "@/lib/box";
-import { accent as preferred, accessCode } from "@/lib/device";
+import { accessCode } from "@/lib/device";
 import { practice } from "@/lib/practice";
 import { MAX_TEXT } from "@/lib/sentences";
 import { useSaid, withSigns } from "@/lib/text-said";
 import { englishOf, explainFirst, openText, see, useText, type Look, type Script } from "@/lib/text-store";
+import { AI_STATUS } from "@/lib/use-ai";
 import { useGet } from "@/lib/use-get";
-import { voice } from "@/lib/voice";
+import { useReader } from "@/lib/use-reader";
 import { Icon } from "../icons";
 import { Sentence } from "./Sentence";
 
@@ -18,7 +19,7 @@ const EXAMPLE = "I've been meaning to call you, but things got out of hand at wo
 
 export function TextView() {
   const { doc, lines, look, script, slow } = useText();
-  const { data: ai } = useGet<{ enabled?: boolean; needsCode?: boolean }>("/api/ai");
+  const { data: ai } = useGet<{ enabled?: boolean; needsCode?: boolean }>(AI_STATUS);
   const code = accessCode.use();
   const locked = ai?.needsCode === true && !code;
   const ready = ai?.enabled === true;
@@ -88,35 +89,4 @@ export function TextView() {
       </div>
     </>
   );
-}
-
-/** Lee las frases una tras otra y dice por cuál va. La clave es la de su botón de escuchar: mientras suena, ese botón también detiene. */
-function useReader(items: { i: number; en: string }[], slow: boolean) {
-  const [now, setNow] = useState<number>();
-  const accent = preferred.use();
-  const run = useRef(0), at = useRef(0);
-
-  const quit = () => { run.current++; setNow(undefined); };
-  const read = async (from = 0) => {
-    const mine = ++run.current, list = items.slice(from);
-    setNow(list[0]?.i);
-    await voice.read(list.map(({ en }) => ({ key: `${accent}${slow ? "-lento" : ""}:${en}`, text: en })), {
-      accent, slow,
-      onPart(n) {
-        at.current = from + n;
-        setNow(list[n].i);
-        document.getElementById(`frase-${list[n].i}`)?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      },
-    });
-    if (mine === run.current) quit();
-  };
-  // Cambiar la velocidad mientras lee: sigue desde la misma frase
-  const pace = useRef(slow);
-  useEffect(() => {
-    if (pace.current === slow) return;
-    pace.current = slow;
-    if (now !== undefined) void read(at.current);
-  });
-  useEffect(() => () => { run.current++; voice.stop(); }, []);
-  return { now, read: () => void read(), quit, stop: () => { quit(); voice.stop(); } };
 }

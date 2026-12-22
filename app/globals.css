@@ -13,9 +13,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body, h1, h2, h3, p, ul, ol, dl, dt, dd { margin: 0; padding: 0; }
+body, h1, h2, h3, h4, p, ul, ol, dl, dt, dd { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
-h1, h2, h3, small { font: inherit; }
+h1, h2, h3, h4, small { font: inherit; }
 button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; background: none; border: 0; border-radius: 0; margin: 0; padding: 0; }
 button { cursor: pointer; text-align: inherit; }
 button:disabled { cursor: default; opacity: .45; }
@@ -72,6 +72,11 @@ a { color: inherit; text-decoration: none; }
 .act[aria-pressed="true"], .tap[aria-pressed="true"], [data-state="stop"], [data-state="busy"] { color: var(--en); }
 @media (hover: hover) { .act:hover, .tap:hover { color: var(--en); text-decoration: none; } }
 .acts { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+/* El disco blanco: hablar o escuchar de corrido */
+.disc { position: relative; display: grid; place-items: center; width: 5.5rem; height: 5.5rem; border-radius: 50%; background: var(--en); color: var(--black); }
+/* Crece con la voz: se ve que está oyendo aunque la frase larga tape los puntos */
+.disc::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--en); border-radius: 50%; opacity: calc(var(--level) * .8); transform: scale(calc(1 + var(--level) * .3)); transition: transform .1s, opacity .1s; }
+.disc .icon { width: 1.75rem; height: 1.75rem; }
 
 /* ---------- Un renglón que se abre en su sitio ---------- */
 .cols { display: grid; grid-template-columns: var(--axis) minmax(0, 1fr); column-gap: 1.5rem; }
@@ -91,8 +96,9 @@ a { color: inherit; text-decoration: none; }
 
 /* Inglés con su traducción debajo y el botón de escuchar en el borde derecho */
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
-.pair > :not(.tap) { grid-column: 1; }
-.pair > .tap { grid-area: 1 / 2; }
+.pair > * { grid-column: 1; }
+.pair > .tap, .pair > .tools { grid-area: 1 / 2; }
+.tools { display: flex; } .tools .tap:not(:last-child) { margin-right: -.6rem; }
 .pair + .pair { margin-top: calc(var(--r) / 2); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop, .fold::details-content { animation: none !important; transition: none !important; } }
@@ -105,12 +111,15 @@ a { color: inherit; text-decoration: none; }
 .box textarea { flex: 1; min-width: 0; max-height: 40dvh; padding-block: .4rem; resize: none; field-sizing: content; outline: none; line-height: var(--r); }
 .box textarea::placeholder { color: var(--ui); opacity: 1; }
 #opciones { position: absolute; inset: calc(100% + 1px) 0 auto; z-index: 1; padding-block: .4rem; background: var(--black); }
+/* A la izquierda de la caja asomaban pedazos de la ficha, pegados a lo sugerido */
+.page:not([data-home]) #opciones::before { content: ""; position: absolute; inset: 0 100% 0 auto; width: 8.5rem; background: var(--black); }
 #opciones li { display: flex; align-items: center; min-height: 2.75rem; color: var(--ui); cursor: pointer; }
-#opciones li:hover, #opciones [aria-selected="true"] { color: var(--en); }
+#opciones li.es { color: color-mix(in srgb, var(--es) 70%, var(--black)); }
+#opciones li:hover, #opciones [aria-selected="true"] { color: var(--en); } #opciones li.es:hover, #opciones li.es[aria-selected="true"] { color: var(--es); }
 
 /* La barra es la misma en toda la página: en la portada solo está más abajo y más grande, y sube al buscar */
-.page[data-moves] .bar { transition: translate .45s cubic-bezier(.3, 0, .1, 1); }
-.page[data-home] .bar { translate: 0 calc(36dvh - var(--bar)); background: none; }
+.page[data-moves] :is(.bar, .modes) { transition: translate .45s cubic-bezier(.3, 0, .1, 1); }
+.page[data-home] :is(.bar, .modes) { translate: 0 calc(36dvh - var(--bar)); } .page[data-home] .bar { align-items: flex-end; background: none; }
 .page[data-home] .bar::after { display: none; }
 .page[data-home] .home { display: none; }
 /* El nombre, encima de la caja */
@@ -119,14 +128,25 @@ a { color: inherit; text-decoration: none; }
 @media (min-width: 44.01rem) { .home { display: flex; align-items: center; gap: .5rem; width: auto; margin-left: -.2rem; } .home > span { display: inline; font-weight: 500; } }
 .page[data-home] .box { font-size: var(--l); font-weight: 300; }
 .page[data-home] .box textarea { padding-block: .75rem; line-height: calc(1.25 * var(--r)); }
-.page[data-home] main { padding-top: calc(36dvh + var(--r)); }
+.page[data-home] main { padding-top: calc(36dvh - var(--bar) + var(--r)); }
+
+/* Los modos: buscar, o practicar con un texto. Siempre debajo de la caja; en la portada, la línea de la caja se enciende sobre el que está puesto */
+.modes { display: flex; justify-content: space-between; max-width: 27rem; font-size: var(--s); }
+.modes a { position: relative; display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--ui); transition: color .15s; }
+.modes .icon { width: 1.125rem; height: 1.125rem; }
+.modes [aria-current] { color: var(--en); }
+@media (hover: hover) { .modes a:hover { color: var(--en); text-decoration: none; } }
+.page[data-home] .modes a { min-height: 3.25rem; }
+.page[data-home] .modes [aria-current]::before { content: ""; position: absolute; inset: -1.5px 0 auto; height: 2px; background: var(--en); }
+@media (min-width: 44.01rem) { .page[data-home] .modes { max-width: 32rem; font-size: inherit; } .page[data-home] .modes .icon { width: 1.25rem; height: 1.25rem; } }
 .recent .cols { padding-block: .46875rem; }
 .recent .cols > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .wide { grid-template-columns: minmax(0, 1fr) auto; }
 .forget { margin-top: var(--r); font-size: var(--s); }
 
+
 /* ==================== La ficha ==================== */
-.head h1 { margin-top: var(--r); font-size: min(var(--xl), min(var(--column), 100vw - 3rem) / (var(--n) * .5)); font-weight: 200; line-height: 1.12; letter-spacing: -.02em; text-indent: -.05em; overflow-wrap: anywhere; }
+.head h1 { margin-top: calc(var(--r) / 4); font-size: max(var(--l), min(var(--xl), min(var(--column), 100vw - 3rem) / (var(--n) * .5))); font-weight: 200; line-height: 1.12; letter-spacing: -.02em; text-indent: -.05em; overflow-wrap: anywhere; }
 .twin, .too { margin-top: calc(var(--r) / 2); } .twin .tap { vertical-align: middle; }
 .sounds-like .ipa { font-size: var(--m); font-weight: 400; margin-left: .4em; }
 .head .acts { margin-top: calc(var(--r) / 2); }
@@ -150,13 +170,21 @@ a { color: inherit; text-decoration: none; }
 .peek b { font-weight: 500; color: var(--en); }
 .tips > * + * { margin-top: calc(var(--r) / 2); } .tips + h3 { margin-top: var(--r); } h3.label + * { margin-top: calc(var(--r) / 4); }
 .en { color: var(--en); }
-.forms { display: flex; flex-wrap: wrap; column-gap: 1.75rem; }
+.shapes > li + li { margin-top: var(--r); } .shapes > li > .pair { align-items: center; } .shapes .plain { padding-block: 0 calc(var(--r) / 2); } .shapes .ui + .pair { margin-top: calc(var(--r) / 4); }
 .kind + .kind { margin-top: calc(1.5 * var(--r)); }
 .tree > li { margin-top: calc(var(--r) / 2); } .tree .tree { padding-left: 1.5rem; } .quote { color: var(--ui); }
 .written { margin-top: var(--r); }
 .code { display: flex; align-items: center; gap: .5rem; } .code input { width: 11rem; border-bottom: 1px solid var(--ui); outline: none; }
 .miss { padding-top: calc(1.5 * var(--r)); } .miss > .acts { margin-top: calc(var(--r) / 2); }
 .near { display: flex; flex-wrap: wrap; gap: 0 1.75rem; } .near a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+/* Cada manera de decirlo: qué, cómo suena y en qué caso */
+/* «I» mide 5 px: se le da sitio al dedo sin mover nada */
+.plain .spoken > .wl { padding: .5rem .75rem; margin: -.5rem -.75rem; }
+.spoken, .plain.cols > .spoken { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6em; } .how { font-size: .92em; }
+.way .inside > .acts { margin-top: calc(var(--r) / 4); }
+.spanish .cols.plain h3.label + * { margin-top: 0; }
+.too .link { white-space: nowrap; }
 
 /* Aviso de la voz, abajo y centrado como todo lo demás */
 .notice { position: fixed; inset: auto 0 0; z-index: 6; display: none; }
@@ -169,6 +197,7 @@ a { color: inherit; text-decoration: none; }
   .fold[open] > summary .peek { display: none; }
   .plain.cols { display: block; } .plain.cols > * { display: block; }
   /* En un solo renglón: si ocupa dos, la página salta al escribir la primera letra */
+  .box textarea::placeholder { font-size: min(1em, (100vw - 10.5rem) / 12.6); }
   .page[data-home] .box textarea::placeholder { font-size: min(.86em, (100vw - 7rem) / 15.5); }
   .notice[data-open] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-block: .75rem; }
   .notice .act { grid-row: 2; }

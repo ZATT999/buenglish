@@ -31,7 +31,7 @@ export function keysOf(prefix: string): string[] {
   }
 }
 
-function saved<T>(key: string, fallback: T, clean: (v: unknown) => T) {
+export function saved<T>(key: string, fallback: T, clean: (v: unknown) => T) {
   const subs = new Set<() => void>();
   let now: T | undefined;
   const get = () => (now ??= clean(read(key)));
@@ -52,11 +52,13 @@ function saved<T>(key: string, fallback: T, clean: (v: unknown) => T) {
   };
 }
 
-/** `n`: es un texto, con ese número de frases. */
-export type Recent = { w: string; es: string; n?: number };
+/** `n`: es un texto, con ese número de frases. `en`: se buscó en español, y así se dice en inglés. */
+export type Recent = { w: string; es: string; n?: number; en?: string };
 const isRecent = (v: Recent) => typeof v?.w === "string" && typeof v?.es === "string";
 export const recents = saved<Recent[]>("dic:recientes", [], (v) => (Array.isArray(v) ? v.filter(isRecent) : []));
-export const remember = (r: Recent) => recents.set([r, ...recents.get().filter((x) => x.w !== r.w)].slice(0, 30));
+/** «Red» en inglés y «red» en español son dos búsquedas. */
+export const sameSearch = (a: Recent, b: Recent) => a.w === b.w && (a.en === undefined) === (b.en === undefined);
+export const remember = (r: Recent) => recents.set([r, ...recents.get().filter((x) => !sameSearch(x, r))].slice(0, 30));
 /** Permiso para enviar las grabaciones a Groq. Al retirarlo se borra: eso funciona aunque no quede espacio. */
 const SENDS = "dic:enviar-voz";
 export const sends = saved<boolean>(SENDS, false, (v) => v === true);

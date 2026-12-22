@@ -1,12 +1,12 @@
 "use client";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { accent as preferred } from "@/lib/device";
-import { go } from "@/lib/nav";
+import { go, hrefOf } from "@/lib/nav";
 import { practice } from "@/lib/practice";
 import { BATCH, explain, toggle, useText, type Explained, type Part } from "@/lib/text-store";
 import { signsOf, useSaid } from "@/lib/text-said";
-import type { SaidWord, WordResponse } from "@/lib/types";
-import { useGet } from "@/lib/use-get";
+import type { SaidWord } from "@/lib/types";
+import { useWord } from "@/lib/use-word";
 import { voice } from "@/lib/voice";
 import { En } from "../bits";
 import { Icon } from "../icons";
@@ -101,7 +101,7 @@ const Ipa = ({ ipa }: { ipa: string }) => <span className="said" lang="en-fonipa
 function WordLine({ w }: { w: SaidWord }) {
   const { script } = useText();
   const { word } = w;
-  const { data, error } = useGet<WordResponse>(word ? `/api/word?w=${encodeURIComponent(word)}` : undefined);
+  const { data, error } = useWord(word);
   const found = data?.found ? data.data : undefined, es = found?.translations.slice(0, 3).join(", ") ?? "";
   return (
     <div className="word-line">
@@ -114,7 +114,7 @@ function WordLine({ w }: { w: SaidWord }) {
       </p>
       <div className="acts">
         <button type="button" className="act" onClick={() => { voice.stop(); practice.open({ items: [word || w.text], es: [es] }); }}><Icon name="mic" />Practicar</button>
-        {word && <button type="button" className="act" onClick={() => { voice.stop(); go(word); }}><Icon name="go" />Ver ficha</button>}
+        {word && <button type="button" className="act" onClick={() => { voice.stop(); go(hrefOf(word)); }}><Icon name="go" />Ver ficha</button>}
       </div>
     </div>
   );

@@ -1,0 +1,4 @@
+/* ---------- Elegir de qué leer, hablar o escuchar ---------- */
+.reading-menu > .looks { gap: 0 1.25rem; margin-top: calc(var(--r) / 4); }
+.reading-menu .part { margin-top: calc(1.5 * var(--r)); }
+.readings .cols { grid-template-columns: minmax(0, 1fr) auto; padding-block: .46875rem; } .readings .cols > span:first-child > span { display: block; }
