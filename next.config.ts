@@ -11,6 +11,10 @@ const config: NextConfig = {
   turbopack: { root: __dirname },
   // Las frases guardadas se leen del disco: hay que decirle a Vercel que las lleve con cada función que las usa
   outputFileTracingIncludes: { "/api/word": DATA, "/api/es": DATA, "/api/phrases": DATA, "/api/suggest": DATA, "/api/ai": DATA, "/api/reading": ["./data/lecturas.json"] },
-  headers: async () => [{ source: "/(.*)", headers: ISOLATED }],
+  headers: async () => [
+    { source: "/(.*)", headers: ISOLATED },
+    // El nombre de cada grabación cambia si cambia lo que lleva: guardada una vez, no se vuelve a pedir
+    { source: "/audio/:name", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+  ],
 };
 export default config;
