@@ -1,13 +1,9 @@
 // Voz natural de la página: Kokoro-82M (Apache-2.0) fuera del hilo principal. Recibe sonidos (AFI) y devuelve audio.
 // No usa la librería kokoro-js: su ONNX Runtime tarda casi el doble que este y su espeak lee «she read it» en presente.
 import { env, InferenceSession, Tensor } from "/vendor/ort.wasm.bundle.min.mjs";
+import { plan, REPO, trim, VOICES } from "./voice-kit.js";
 
 const WASM = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.wasm";
-const REPO = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/";
-// La mejor calificada de cada acento. En español, la que mejor se entendió de tres: la inglesa dice «caro» por «carro» y «cana» por «caña»
-const VOICES = { us: "af_heart", uk: "bf_emma", es: "ef_dora" };
-const LOUDER = 1.12; // la española viene 1 dB más baja que la inglesa, y al alternarlas se nota
-const RATE = 24000;
 const PART = 8 << 20; // por trozos de 8 MB: lo ya bajado sobrevive a un corte y a cerrar la página
 env.wasm.wasmPaths = { wasm: WASM };
 // Con más hilos genera hasta el doble de rápido, y la clase no se queda esperando. Brave dice menos núcleos de los que hay: de 4 no se baja
@@ -104,37 +100,15 @@ async function open() {
 }
 
 // ---------- Audio ----------
-/** Del AFI que muestra la página al alfabeto con que se entrenó Kokoro. Sin esto también habla, pero pronuncia peor. */
-function adapt(ipa, uk) {
-  const p = ipa.replace(/([ˈˌ])([^\saæɑɒɔəɚɛɜɝeiɪoʊuʌ]*)/g, "$2$1").replace(/[ˈˌ](?![aæɑɒɔəɚɛɜɝeiɪoʊuʌ])/g, "") // el acento va pegado a la vocal
-    .replace(/aɪ/g, "I").replace(/aʊ/g, "W").replace(/eɪ/g, "A").replace(/ɔɪ/g, "Y").replace(/dʒ/g, "ʤ").replace(/tʃ/g, "ʧ")
-    .replace(/əl(?![ˈˌa-zæɑɒɔəɚɛɜɝɪʊʌAIOQWY])/g, "ᵊl").replace(/\.{2,}/g, "…").replace(/[–-]+/g, "—");
-  return uk
-    ? p.replace(/eə/g, "ɛː").replace(/iə/g, "ɪə").replace(/əʊ/g, "Q").replace(/æ/g, "a")
-    : p.replace(/oʊ/g, "O").replace(/ɚ/g, "əɹ").replace(/ɝ|ɜːɹ?/g, "ɜɹ").replace(/ː/g, "").replace(/ɾ/g, "T").replace(/tən(?![ˈˌaæɑɔəɛɜiɪʊuʌAIOWY])/g, "tᵊn");
-}
-
 async function say({ session, vocab, styles }, { ipa, accent, slow }) {
-  const spanish = accent === "es"; // sus sonidos ya vienen en el alfabeto de Kokoro (lib/say-es.ts)
-  if (spanish) styles.es ??= await voice("es", true); // 510 KB que solo se bajan al oír a la guía
-  const ids = Array.from(spanish ? ipa : adapt(ipa, accent === "uk"), (c) => vocab[c]).filter(Boolean).slice(0, 510);
-  const row = Math.min(ids.length, 509) * 256; // cada voz trae un estilo por cada largo de frase
-  const speed = !slow ? 1 : ids.length > 20 ? 0.6 : 0.7; // una palabra suelta, más estirada, se deforma
+  if (accent === "es") styles.es ??= await voice("es", true); // 510 KB que solo se bajan al oír a la guía
+  const { ids, row, speed } = plan(vocab, ipa, accent, slow);
   const { waveform } = await session.run({
-    input_ids: new Tensor("int64", BigInt64Array.from([0, ...ids, 0], BigInt), [1, ids.length + 2]),
+    input_ids: new Tensor("int64", ids, [1, ids.length]),
     style: new Tensor("float32", styles[accent].slice(row, row + 256), [1, 256]),
     speed: new Tensor("float32", [speed], [1]),
   });
-  return trim(waveform.data, spanish ? LOUDER : 1);
-}
-
-/** Kokoro deja 0,4 s de silencio en cada extremo: sin ellos suena en cuanto está listo. */
-function trim(pcm, gain) {
-  const peak = pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  if (!(peak > 0.01 && peak < 2)) throw new Error("audio dañado"); // un modelo roto da ruido a todo volumen
-  const loud = (v) => Math.abs(v) > peak / 100;
-  const cut = pcm.slice(Math.max(0, pcm.findIndex(loud) - RATE * 0.04), pcm.findLastIndex(loud) + RATE * 0.12), up = Math.min(gain, 0.98 / peak);
-  return gain > 1 ? cut.map((v) => v * up) : cut;
+  return trim(waveform.data, accent);
 }
 
 let engine;

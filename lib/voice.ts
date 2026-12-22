@@ -1,8 +1,9 @@
 "use client";
-// Cómo suena la página: grabación humana → voz natural (Kokoro, en public/workers/voice.js) → voz del dispositivo.
+// Cómo suena la página: grabación humana → la voz natural ya grabada (recorded.ts) → voz natural (Kokoro, en public/workers/voice.js) → voz del dispositivo.
 import { useSyncExternalStore } from "react";
 import { drop, read, write } from "./device.ts";
-import { splitSentences } from "./sentences.ts";
+import { recorded } from "./recorded.ts";
+import { clipId, inBreaths, sounds, type Breath } from "./breaths.ts";
 
 export type Accent = "us" | "uk";
 export type VoiceSnapshot = {
@@ -31,25 +32,8 @@ type Options = {
   /** Lo que se dirá después: se prepara mientras suena esto */
   next?: Part[];
 };
-/** Lo que se dice de un tirón, y a cuál de las partes pedidas pertenece. */
-type Breath = { text: string; of: number; as: Accent | "es"; slow: boolean; ipa?: string; gap: number };
-
 const SLOW = 0.65;
 const SAVED = "dic:voz-natural";
-
-/** Emojis y marcas que una voz leería en voz alta: «cara sonriente», «asterisco». */
-const NOISE = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{1F1E6}-\u{1F1FF}\u200D\uFE0F*_~]+/gu;
-const clean = (s: string) => s.replace(NOISE, " ").replace(/ +(?=[,.;:?!](?!\d))/g, "");
-const PAUSES = [/[,;:—–](?= )/g, / (?=(?:and|but|so|because|that|which|who|when|while|if|y|pero|porque|que|cuando) )/g, / /g];
-/** Una frase muy larga tardaría medio minuto en empezar a sonar: se corta donde se haría una pausa. */
-function breaths(s: string): string[] {
-  if (s.length <= 140) return [s];
-  const head = s.slice(0, 130);
-  const at = PAUSES.map((re) => [...head.matchAll(re)].map((m) => m.index + 1).filter((i) => i > 40).at(-1)).find(Boolean) ?? 130;
-  return [s.slice(0, at).trim(), ...breaths(s.slice(at).trim())];
-}
-const inBreaths = (parts: Part[], accent: Accent, slow: boolean) => parts.flatMap((p, of) =>
-  (p.ipa ? [p.text] : splitSentences(clean(p.text)).flatMap(breaths)).map((text, i, all): Breath => ({ text, of, as: p.lang ?? accent, slow: p.slow ?? slow, ipa: p.ipa, gap: (i === all.length - 1 ? p.gap : undefined) ?? 0.25 })));
 
 let snap: VoiceSnapshot = { engine: "system", natural: "off", progress: 0, playing: null, busy: null, error: null };
 const server = snap;
@@ -213,6 +197,8 @@ function failed(why: string) {
   });
 }
 
+/** Lo que tardó en generar cada segundo de voz. Por encima de 1 no alcanza a ir por delante y la lectura se entrecorta: pasa en casi todos los celulares. */
+let pace = 0;
 const made = new Map<string, Pcm>(); // lo ya generado, de lo más viejo a lo más reciente
 function keep(id: string, pcm: Pcm): Pcm {
   made.delete(id);
@@ -222,24 +208,14 @@ function keep(id: string, pcm: Pcm): Pcm {
   return pcm;
 }
 
-/** Los sonidos de una frase: los mismos que se ven escritos y con los que se califica a la persona. Con los signos que dan la entonación. */
-async function sounds({ text, as: accent, ipa }: Breath): Promise<string> {
-  if (ipa) return ipa;
-  if (accent === "es") return (await import("./say-es.ts")).sayEs(text);
-  const { sayText } = await import("./say.ts");
-  const said = (await sayText(text, accent)).flatMap(({ words }) => words.map(({ text, ipa }, i) => {
-    const sign = text.match(/[,.;:?!…—–-]+(?=[^\p{L}\p{N}]*$)/u)?.[0] ?? "";
-    return ipa + (sign === "." && i < words.length - 1 ? "" : sign); // el punto de «Mr. Smith» no es una pausa
-  }));
-  return said.some((s) => /\p{L}/u.test(s)) ? said.join(" ") : "";
-}
-
 /** Genera una frase, o la recuerda. Devuelve undefined si no hay nada que decir o la persona ya pasó a otra cosa. `soon`: es para después. */
 async function make(part: Breath, live: () => boolean, soon = false): Promise<Pcm | undefined> {
-  const { as: accent, slow } = part, id = `${accent}${slow ? " lento" : ""}: ${part.ipa ?? part.text}`;
+  const { as: accent, slow } = part, id = clipId(part);
   for (;;) {
     const known = made.get(id);
     if (known) return keep(id, known);
+    const taped = recorded.clip(id);
+    if (taped) return keep(id, (await ctx!.decodeAudioData(taped)).getChannelData(0));
     const [worker, ipa] = await Promise.all([open(), sounds(part)]);
     if (!live() || !ipa) return;
     if (!job) {
@@ -247,8 +223,11 @@ async function make(part: Breath, live: () => boolean, soon = false): Promise<Pc
       let ok!: (pcm: Pcm) => void, no!: (e: Error) => void;
       const pcm = new Promise<Pcm>((yes, fail) => { ok = yes; no = fail; });
       job = { id, long: !soon && part.text.length > 60, pcm, ok, no };
+      const asked = performance.now();
       worker.postMessage({ ipa, accent, slow });
-      return keep(id, await pcm);
+      const made = keep(id, await pcm);
+      if (made.length > RATE) pace = (performance.now() - asked) / 1000 / (made.length / RATE);
+      return made;
     }
     // Una frase larga que ya no interesa tarda más en terminar que el modelo en volver a abrirse
     if (job.id !== id && job.long) close();
@@ -325,12 +304,16 @@ async function say(parts: Part[], { accent = "us", slow = false, url, onPart, re
   set({ busy: parts[0]?.key ?? null, error: null });
   try {
     if (url && (await done(playClip(url, slow, began)))) return whole;
-    await start();
-    if (snap.natural !== "ready") await heard;
+    await Promise.all([start(), recorded.wait()]);
+    const taped = said.every((b) => recorded.has(clipId(b)));
+    if (snap.natural !== "ready" && !taped) await heard;
     if (!live()) return false;
+    // Donde el modelo no da abasto, lo largo lo dice la voz del equipo, que empieza enseguida
+    const drags = !taped && pace > 1.3 && able(said) && said.reduce((n, b) => n + b.text.length, 0) > 60;
     // Sin voz en el dispositivo se espera a que termine la descarga en vez de quedarse callado
-    if (snap.natural === "ready" || (snap.natural === "loading" && !able(said))) {
-      if (await done(playNatural(said, inBreaths(next, accent, slow), live, began))) return whole;
+    if (taped || (snap.natural === "ready" && !drags) || (snap.natural === "loading" && !able(said))) {
+      const later = inBreaths(next, accent, slow).filter((b) => snap.natural === "ready" || recorded.has(clipId(b)));
+      if (await done(playNatural(said, later, live, began))) return whole;
       await heard;
     }
     if (able(said) && live() && (await done(playSystem(said, live, began)))) return whole;
@@ -349,6 +332,8 @@ async function say(parts: Part[], { accent = "us", slow = false, url, onPart, re
   }
 }
 export const voice = {
+  /** Consigue el permiso para sonar. Se llama dentro del toque, si antes de hablar hay que esperar algo. */
+  unlock,
   speak: ({ key, text, ...options }: Request) => say([{ key, text }], options),
   /** Varias frases de corrido: mientras suena una se prepara la siguiente. */
   read: say,

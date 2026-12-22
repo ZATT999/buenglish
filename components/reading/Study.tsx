@@ -11,6 +11,7 @@ import { lesson, useLesson } from "@/lib/lesson-player";
 import { tutor } from "@/lib/tutor";
 import type { SaidWord } from "@/lib/types";
 import { bring, useReader } from "@/lib/use-reader";
+import { recorded } from "@/lib/recorded";
 import { useVoice, voice } from "@/lib/voice";
 import { Icon, type IconName } from "../icons";
 import { Said } from "../Said";
@@ -35,6 +36,9 @@ export function Study({ asked, reading, mode }: { asked: Asked; reading: Reading
   const speaking = mode === "hablar" && l.phase !== "off", guided = mode === "escuchar" && c.phase !== "off" && c.phase !== "done";
   const now = mode === "leer" ? reader.now : speaking ? l.line : guided && c.kind !== "intro" ? c.line : undefined;
   useEffect(() => { if (now !== undefined && mode !== "leer") bring(`frase-${now}`, "center"); }, [now, mode]);
+
+  // La voz ya grabada de este texto: se trae al llegar, para que suene en cuanto se pida
+  useEffect(() => { if (mode !== "hablar") void recorded.open(reading); }, [reading, mode]);
 
   const done = Object.keys(l.passed).length;
   useEffect(() => keep(asked, reading, mode === "hablar" ? done : 0), [done]); // eslint-disable-line
@@ -163,8 +167,13 @@ function Listen({ reading, c, start, ready, asked }: { reading: Reading; c: Retu
   const v = useVoice(), [asking, setAsking] = useState(false);
   const on = c.phase === "playing" || c.phase === "preparing", idle = c.phase === "off" || c.phase === "done";
   // Brave en Linux no trae ninguna voz: sin la natural no hay clase, así que el mismo botón la baja y empieza
-  const mute = v.engine === "none", loading = v.natural === "loading";
-  const begin = async () => { if (mute) await voice.enableNatural(); if (voice.now().natural === "ready" || !mute) start(); };
+  const taped = recorded.knows(reading), mute = v.engine === "none", loading = v.natural === "loading" && !taped;
+  const begin = async () => {
+    voice.unlock(); // dentro del toque
+    if (taped && (await recorded.open(reading))) return start();
+    if (mute) await voice.enableNatural();
+    if (voice.now().natural === "ready" || !mute) start();
+  };
   return (
     <>
       <Dock above={asking && <Talk reading={reading} line={idle ? 0 : c.line} close={() => setAsking(false)} />}>
@@ -178,7 +187,7 @@ function Listen({ reading, c, start, ready, asked }: { reading: Reading; c: Retu
         )}
         <p className={idle ? "tell own-row ui" : "tell own-row"} role={c.error ? "alert" : undefined}>
           {c.error ?? (idle && loading ? `Descargando la voz de la guía: ${Math.floor(v.progress * 100)} %. Es una sola vez.` : c.phase === "done" ? "Ya lo oíste entero. Prueba ahora a decirlo tú, en «Hablar»."
-            : idle ? "Oyes cada renglón sin verlo, y luego la guía te dice qué significa y cómo se junta al hablar." + (mute ? " La primera vez se descargan 92 MB." : "")
+            : idle ? "Oyes cada renglón sin verlo, y luego la guía te dice qué significa y cómo se junta al hablar." + (mute && !taped ? " La primera vez se descargan 92 MB." : "")
             : c.phase === "preparing" && !c.saying ? <span className="ui">Preparando la voz…</span>
             : c.kind === "think" ? <span className="ui">¿Qué entendiste?</span>
             // La explicación entera está bajo el renglón: aquí saldría a pedazos
@@ -186,7 +195,7 @@ function Listen({ reading, c, start, ready, asked }: { reading: Reading; c: Retu
         </p>
         <button type="button" className="act" aria-expanded={asking} onClick={() => { if (on) lesson.pause(); if (asking) tutor.stop(); setAsking(!asking); }}><Icon name="ask" />Preguntar</button>
       </Dock>
-      {idle && !mute && !loading && v.natural !== "ready" && <p className="label voice-offer">La guía suena mucho mejor con la voz natural. <button type="button" className="link" onClick={() => void voice.enableNatural()}>Descargarla</button> (92 MB, una sola vez)</p>}
+      {idle && !taped && !mute && !loading && v.natural !== "ready" && <p className="label voice-offer">La guía suena mucho mejor con la voz natural. <button type="button" className="link" onClick={() => void voice.enableNatural()}>Descargarla</button> (92 MB, una sola vez)</p>}
       {c.phase === "done" && <End asked={asked} mode="escuchar" />}
     </>
   );
