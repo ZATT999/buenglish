@@ -1,3 +1,5 @@
+import type { WordData } from "./types.ts";
+
 /** «constructor» también es una palabra inglesa: sin prototipo, una tabla de palabras no la confunde con lo suyo. */
 export const table = <T>(t: Record<string, T>): Record<string, T> => Object.setPrototypeOf(t, null);
 
@@ -57,6 +59,15 @@ function find(k: string): string | undefined {
 /** Traduce una etiqueta; si no la conoce, la devuelve tal cual. */
 export const labelEs = (l: string) => find(l.toLowerCase()) ?? l;
 export const posEs = (p: string) => POS_ES[p.toLowerCase()] ?? p;
+/** La traducción de una frase, como las demás: en minúscula y sin punto. Un nombre se escribe igual en los dos idiomas y se queda como está: «Peter ama a Jane». */
+export function asGloss(es: string, en: string): string {
+  const t = es.replace(/(?<!\.)\.$/, ""), first = t.match(/\p{L}+/u)?.[0] ?? "";
+  // «No hay problema» y «No problem» también empiezan igual
+  const name = first === "Dios" || (first.length > 2 && /^\p{Lu}/u.test(first) && en.split(/[^\p{L}]+/u).includes(first));
+  return name ? t : t.replace(first, first.charAt(0).toLowerCase() + first.slice(1)).replace(/^¡([^!]*)!$/, "$1");
+}
+/** «How are you», «no problem»: está en el diccionario, pero es algo que se dice entero, no una palabra como «give up». Lleva lo mismo que cualquier frase. */
+export const isSaying = (d: WordData) => d.word.includes(" ") && (d.phrase === true || d.entries.some((e, i) => (!i || d.entries[0].pos !== "verb") && /^(phrase|interjection|proverb)$/.test(e.pos)));
 // «historical» no cuenta: «knight» habla del pasado, pero la palabra se usa hoy
 const OLD = /\b(archaic|obsolete|dated)\b/i;
 export const isOld = (s: string) => OLD.test(s);
@@ -84,7 +95,7 @@ export function splitLabels(def: string): { labels: string[]; text: string } {
 // ------------------------------------------------ Formas de otras palabras
 export type Lemma = { word: string; relation: string };
 export const relationOf = (s: string): string | undefined =>
-  /misspelling|incorrect|error/i.test(s) ? "escritura incorrecta"
+  /misspelling|incorrect|error|obsolete (spelling|form)/i.test(s) ? "escritura incorrecta" // «beautifull» se escribía así hace siglos: hoy es un error
   : /past.*past participle|pasado simple.*participio/i.test(s) ? "pasado y participio"
   : /persona.*pasado|past.*person|person.*past/i.test(s) ? "pasado simple"
   : /present participle|gerund|participio presente/i.test(s) ? "forma en -ing"

@@ -1,0 +1,54 @@
+/* ---------- Leer, hablar y escuchar un texto: renglones cortos, como la letra de una canción ---------- */
+:root { --bad: #ff6f61; }
+.reading-head { padding-top: calc(var(--r) / 2); }
+.verses { margin-top: var(--r); }
+.stanza + .stanza { margin-top: calc(2.25 * var(--r)); }
+.verse { --row: calc(1.125 * var(--r)); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.25rem; scroll-margin-block: calc(var(--bar) + var(--r)) 11rem; transition: opacity .3s; }
+.verse + .verse { margin-top: var(--r); }
+.verse > * { grid-column: 1; } .verse > .side { grid-area: 1 / 2; }
+.verse .word { margin-bottom: 0; } .verse > .es { margin-top: calc(var(--r) / 4); }
+.simple { margin-top: calc(.75 * var(--r)); font-size: var(--s); line-height: calc(.85 * var(--r)); color: var(--ui); transition: opacity .3s; }
+.means-en { display: block; }
+/* Brilla el renglón que toca; lo que ya pasó queda más claro que lo que viene */
+[data-focus] :is(.verse:not([data-now]), .simple) { opacity: .42; }
+[data-focus] .verse[data-past] { opacity: .7; }
+
+/* Al decirlo, cada palabra se enciende. En rojo y con onda, la que hay que repetir */
+.verse[data-now] .word > *, .verse[data-now] .said :is(b, i) { transition: color .15s; }
+.word[data-mark="later"] :is(.spell, b, i) { color: var(--ui); }
+.word[data-mark="now"] > .spell { text-decoration: underline 1.5px; text-underline-offset: .18em; }
+.word[data-mark="bad"] :is(.spell, b, i), .bad { color: var(--bad); }
+.word[data-mark="bad"] > .spell { text-decoration: underline 1.5px wavy var(--bad); text-underline-offset: .18em; text-decoration-skip-ink: none; }
+.missed { margin-top: calc(var(--r) / 2); } .missed > li + li { margin-top: calc(var(--r) / 4); } .missed .tap { vertical-align: middle; margin-inline: -.35rem -.2rem; }
+
+/* Al escuchar: lo que aún no se puede leer es solo el largo de cada palabra */
+.verse[data-veiled] .word > .spell { color: transparent; text-decoration: underline 1px var(--line); text-underline-offset: .1em; text-decoration-skip-ink: none; } .verse[data-veiled] :is(.sound, .es) { visibility: hidden; }
+.verse[data-veiled][data-now] .word > .spell { text-decoration-color: var(--ui); }
+.word[data-lit] > .spell { text-decoration: underline 1.5px var(--en); text-underline-offset: .18em; }
+.link-note { margin-top: calc(var(--r) / 4); }
+
+/* ---------- Los controles, siempre a mano ---------- */
+.dock { position: sticky; bottom: 0; z-index: 4; margin-top: calc(2 * var(--r)); padding-bottom: env(safe-area-inset-bottom); background: var(--black); }
+.dock::before { content: ""; position: absolute; inset: auto 0 100%; height: 1.5rem; background: linear-gradient(transparent, var(--black)); pointer-events: none; }
+.controls { display: flex; align-items: center; gap: 1.25rem; min-height: 6.5rem; }
+.controls .disc { flex: none; width: 4rem; height: 4rem; } .controls .disc .icon { width: 1.4rem; height: 1.4rem; }
+.controls .tell { flex: 1; min-width: 0; min-height: 0; }
+.controls > .act { flex: none; }
+.controls .steps .tap { margin: 0; } .controls .steps { margin-inline: -.5rem; }
+.voice-offer { padding-bottom: var(--r); }
+.end { align-items: center; margin-top: calc(1.5 * var(--r)); padding-bottom: calc(2 * var(--r)); } .end .label { margin-left: auto; }
+
+.talk { position: relative; padding-top: calc(var(--r) / 2); border-top: 1px solid var(--line); }
+.talk > .tap { position: absolute; top: .5rem; right: -.75rem; z-index: 1; margin: 0; }
+.turns { max-height: 38dvh; overflow-y: auto; padding-right: 2.5rem; } .turns p + p { margin-top: calc(var(--r) / 4); }
+.talk form { display: flex; align-items: center; border-bottom: 1px solid var(--line); margin-top: calc(var(--r) / 4); } .talk form:focus-within { border-color: var(--ui); }
+.talk input { flex: 1; min-width: 0; min-height: 2.75rem; outline: none; } .talk input::placeholder { color: var(--ui); opacity: 1; } .talk form .tap { margin-right: 0; }
+
+@media (max-width: 44rem) {
+  .text-bar .looks { flex-basis: 100%; }
+  .controls { flex-wrap: wrap; gap: .5rem 1rem; padding-block: .75rem; min-height: 0; }
+  .controls .disc { width: 3.5rem; height: 3.5rem; }
+  .controls .own-row { order: 3; flex-basis: 100%; } .controls:has(.own-row) > .act { margin-left: auto; }
+}
+/* El aviso de la voz no tapa los controles */
+.page:has(.dock) .notice { inset: auto 0 6.75rem; }

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import type { AudioClip, Entry, Pair, Phrase, Sense, SpanishEntry, SpanishHit, WordResponse } from "./types.ts";
-import { formOf, isOld, posEs, regularPast, relationOf, splitLabels, table, type Lemma } from "./labels.ts";
+import type { AudioClip, Entry, Pair, Phrase, Sense, SpanishEntry, SpanishHit, WordData, WordResponse } from "./types.ts";
+import { asGloss, formOf, isOld, isSaying, posEs, regularPast, relationOf, splitLabels, table, type Lemma } from "./labels.ts";
 import { pickIpa, respell, tidyIpa } from "./pronunciation.ts";
-import { savedSentences } from "./sentence-bank.ts";
+import { formsOf, OURS, shows } from "./forms.ts";
+import { likelier } from "./language.ts";
+import { isListed, exact, exactKey, savedSentences } from "./sentence-bank.ts";
 import { FALSE_FRIENDS, MASS, TWO_CASES } from "./tips.ts";
 
 // ---------------------------------------------------------------- Fuentes
@@ -11,7 +13,7 @@ type RawSense = { definition: string; tags?: string[]; examples?: string[]; syno
 type RawEntry = { partOfSpeech: string; pronunciations?: { type: string; text: string; tags?: string[] }[]; forms?: { word: string; tags?: string[] }[]; senses?: RawSense[]; synonyms?: string[]; antonyms?: string[] };
 type RawWord = { word: string; entries: RawEntry[]; source?: { url: string } };
 type RowSound = { ipa?: string; audio?: string; tags?: string[]; raw_tags?: string[] };
-type RowSense = { glosses?: string[]; raw_glosses?: string[]; tags?: string[]; raw_tags?: string[]; topics?: string[]; form_of?: { word: string }[]; alt_of?: { word: string }[]; examples?: { text?: string }[]; synonyms?: { word: string }[] };
+type RowSense = { glosses?: string[]; raw_glosses?: string[]; tags?: string[]; raw_tags?: string[]; topics?: string[]; form_of?: { word: string; extra?: string }[]; alt_of?: { word: string; extra?: string }[]; examples?: { text?: string; translation?: string }[]; synonyms?: { word: string }[] };
 /** Una entrada de kaikki.org, que publica cada Wikcionario ya estructurado, un JSON por línea. */
 export type Row = {
   word?: string;
@@ -46,7 +48,7 @@ function fetchText(url: string): Promise<string | null | undefined> {
 /** Una respuesta a la que le falta una fuente no puede quedarse una semana en la CDN. La página lo sabe por `X-Provisional`: Vercel le quita `s-maxage`. */
 export const cacheFor = (partial?: boolean) => (partial ? { "Cache-Control": "public, s-maxage=60", "X-Provisional": "1" } : { "Cache-Control": "public, s-maxage=604800, stale-while-revalidate=2592000" }) as Record<string, string>;
 /** Deja de esperar a los `ms`, sin cancelar: si llega tarde, queda en caché para la próxima. */
-function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+export function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | number;
   const late = new Promise<undefined>((done) => (timer = setTimeout(done, ms)));
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
@@ -62,35 +64,36 @@ const getJson = async <T>(url: string): Promise<T | null | undefined> => {
 const listOf = <T extends object>(v: unknown, ok: (x: T) => boolean): T[] | undefined => (Array.isArray(v) && v.every((x) => x && typeof x === "object" && ok(x)) ? v : undefined);
 const getFree = async (w: string) => { const r = await getJson<RawWord>(`https://freedictionaryapi.com/api/v1/entries/en/${enc(w)}?translations=true`); return r && !listOf(r.entries, () => true) ? undefined : r; };
 export const readMuse = (v: unknown) => listOf<Muse>(v, (m) => typeof m.word === "string");
-const getMuse = async (query: string) => readMuse(await getJson(`https://api.datamuse.com/${query}`));
+export const getMuse = async (query: string) => readMuse(await getJson(`https://api.datamuse.com/${query}`));
 
-const ES = "eswiktionary/Ingl%C3%A9s", EN = "dictionary/English", SPANISH = "dictionary/Spanish";
+export const ES = "eswiktionary/Ingl%C3%A9s", EN = "dictionary/English", SPANISH = "dictionary/Spanish";
 /** Vacío si la palabra no está; undefined si la fuente falló. */
-async function getRows(edition: string, w: string): Promise<Row[] | undefined> {
+export async function getRows(edition: string, w: string): Promise<Row[] | undefined> {
   const text = await fetchText(`https://kaikki.org/${edition}/meaning/${enc([...w][0])}/${enc([...w].slice(0, 2).join(""))}/${enc(w)}.jsonl`);
   return text ? listOf<Row>(parse(`[${text.trim().replace(/\n/g, ",")}]`), (r) => typeof r.pos === "string" && Array.isArray(r.senses)) : text === null ? [] : undefined;
 }
-type Counts = Map<string, number>;
+export type Counts = Map<string, number>;
 const loaded: Partial<Record<"en" | "es", Promise<Counts | undefined>>> = {};
 /** Apariciones por millón en subtítulos de películas. Datamuse cuenta en libros y deja «hello» o «crazy» como poco comunes. */
-const getCounts = (lang: "en" | "es") => (loaded[lang] ??= fetchText(`https://cdn.jsdelivr.net/gh/hermitdave/FrequencyWords@525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/${lang}/${lang}_50k.txt`).then((text) => {
+export const getCounts = (lang: "en" | "es") => (loaded[lang] ??= fetchText(`https://cdn.jsdelivr.net/gh/hermitdave/FrequencyWords@525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/${lang}/${lang}_50k.txt`).then((text) => {
   if (!text || !/^\S+ \d+\n/.test(text)) return void delete loaded[lang];
   const millions = lang === "en" ? 725.12 : 413.26;
   return new Map(text.trim().split("\n").map((l) => { const [w, n] = l.split(" "); return [w, Number(n) / millions]; }));
 }));
 const freqOf = (m?: Muse) => Number(m?.tags?.find((t) => t.startsWith("f:"))?.slice(2) ?? NaN);
 
-const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+export const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 /** Para comparar: sin tildes ni mayúsculas. */
-const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const list = (s: string) => new Set(s.split(" "));
 /** Palabras gramaticales: siempre muy comunes, aunque la fuente dé cifras absurdas («must», 8 por millón). */
-const GRAMMAR = list("a an the and or but nor so yet of to in on at by for from with without into onto upon about above below over under between through during before after until since against among than as if because though although while whether unless i you he she it we they me him her us them my your his its our their this that these those who whom whose which what when where why how am is are was were be been being have has had having do does did done doing will would shall should can could may might must ought not no yes all any both each every either neither some few many much more most other another such own same only just also too very then there here now never always often again still even ever up down out off away back");
+export const GRAMMAR = list("a an the and or but nor so yet of to in on at by for from with without into onto upon about above below over under between through during before after until since against among than as if because though although while whether unless i you he she it we they me him her us them my your his its our their this that these those who whom whose which what when where why how am is are was were be been being have has had having do does did done doing will would shall should can could may might must ought not no yes all any both each every either neither some few many much more most other another such own same only just also too very then there here now never always often again still even ever up down out off away back");
 const MODALS = list("can could may might must shall should will would ought");
-const RUDE = /\b(go(es|ing)? down on|jerk(ing)? off|fuck\w*|shit\w*|cunts?|bitch\w*|cocks?|dicks?|ass|asses|asshole\w*|arse\w*|whores?|sluts?|nigg\w+|fag\w*|piss\w*|tits?|titty|pussy|laid|suck)\b/;
-const RUDE_ES = /\b(sexo oral|cachond[oa]s?|genitales|coña|hostias?|cag[aou]\w*|joder|coño|mierda|put[oa]s?|culo|follar\w*|cojones|polla|verga|carajo|maricón)\b/i;
+export const RUDE = /\b(go(es|ing)? down on|jerk(ing)? off|fuck\w*|shit\w*|cunts?|bitch\w*|cocks?|dicks?|ass|asses|asshole\w*|arse\w*|whores?|sluts?|nigg\w+|fag\w*|piss\w*|tits?|titty|pussy|laid|suck|poof)\b/;
+/** Con «\b», que no entiende de tildes, «artículo» y «ridículo» también lo eran. */
+export const RUDE_ES = /(?<!\p{L})(sexo oral|sexualmente|eyacular|testículos?|cachond[oa]s?|genitales|coña|hostias?|cag[aou]\p{L}*|joder|coño|mierda|put[oa]s?|culo|follar\p{L}*|cojones|polla|verga|carajo|maricón)(?!\p{L})/iu;
 
 // ------------------------------------------------ Formas de otras palabras
 
@@ -103,7 +106,7 @@ function shortFor(text: string): Lemma | undefined {
 // --------------------------------------------------- Wikcionario en español
 
 const FORM_ES = /(?:^|[.;,]\s+)((?:tiempo )?pasado (?:simple|del?)|pretérito|participio|gerundio del?|(?:primera|segunda|tercera) persona|forma (?:arcaica para|del|de la|plural|singular|comparativa|superlativa|verbal|alternativa|flexiva|abreviada)|plural (?:de|irregular)|comparativo (?:irregular )?de|superlativo (?:irregular )?de|grafía|variante|error ortográfico|escritura incorrecta)\b.*$/iu;
-const TOPIC_ES: Record<string, string> = {
+export const TOPIC_ES: Record<string, string> = {
   colloquial: "coloquial", informal: "informal", slang: "jerga", vulgar: "vulgar", offensive: "ofensivo", derogatory: "despectivo", euphemistic: "eufemismo", formal: "formal", literary: "literario", poetic: "poético", figuratively: "figurado", figurative: "figurado", humorous: "humorístico", jocular: "humorístico",
   childish: "infantil", rare: "poco común", archaic: "arcaico", obsolete: "en desuso", outdated: "anticuado", dated: "anticuado", dialectal: "dialectal", us: "EE. UU.", uk: "Reino Unido", australia: "Australia", canada: "Canadá", scotland: "Escocia", ireland: "Irlanda", "new-zealand": "Nueva Zelanda",
   computing: "informática", informatics: "informática", medicine: "medicina", anatomy: "anatomía", music: "música", law: "derecho", mathematics: "matemáticas", physics: "física", chemistry: "química", biology: "biología", botany: "botánica", zoology: "zoología", geology: "geología", geography: "geografía", astronomy: "astronomía",
@@ -123,7 +126,7 @@ export function cleanGloss(gloss: string, keepCase = false): string {
   const first = s.match(/\p{L}[\p{L}.]*/u)?.[0] ?? "";
   return keepCase || /^\p{Lu}[.\p{Lu}]/u.test(first) ? s : s.replace(/^((?:\P{L}*\([^)]*\))?\P{L}*)(\p{Lu})(?=\p{Ll}|[\s,;.]|$)/u, (_, a, c) => a.toLowerCase() + c.toLowerCase()).replace(/(?<=: ["«“]?)\p{Lu}(?=\p{Ll})/gu, (c) => c.toLowerCase());
 }
-function kindOf(title: string): string {
+export function kindOf(title: string): string {
   const t = title.toLowerCase();
   if (/propi[oa]|antropónimo/.test(t)) return "nombre propio";
   if (t.startsWith("forma ")) return /verbal/.test(t) ? "verbo" : /adjetiva/.test(t) ? "adjetivo" : /adverbial/.test(t) ? "adverbio" : "sustantivo";
@@ -287,40 +290,40 @@ function groupsOf(r: Row): Group[] {
   }
   return out;
 }
-// Lo que no se adivina por la raíz
+// Lo que no se adivina por la raíz. Sin tildes, «dé» y «sé» son «de» y «se», que están en todas partes: no se buscan
 const CONJUGATED: Record<string, string> = table({
-  ir: "va|vas|vamos|van|voy|fue|fuer\\w+|fui\\w*|iba\\w*|yendo|vaya\\w*|ido|ir|ire\\w*|iria\\w*", ver: "veo|vio|vi|vist[oa]s?|veia\\w*|vea\\w*", dar: "doy|di|dio|dier\\w+|diste|den?", oir: "oigo|oye\\w*|oyo|oi\\w*", tener: "teng\\w+|tuv\\w+|tendr\\w+|ten", hacer: "hic\\w+|hizo|haga\\w*|hago|har[eai]\\w*|hech[oa]s?|haz", decir: "dij\\w+|dig\\w+|dir\\w+|dich[oa]s?|di",
-  poner: "pus\\w+|pong\\w+|puest[oa]s?|pondr\\w+|pon", venir: "vin\\w+|veng\\w+|vendr\\w+|ven", querer: "quis\\w+|querr\\w+", poder: "podr\\w+", saber: "se|sup\\w+|sep\\w+|sabr\\w+", traer: "traj\\w+|traig\\w+", caer: "caig\\w+", salir: "salg\\w+|saldr\\w+|sal", morir: "muert[oa]s?", romper: "rot[oa]s?", abrir: "abiert[oa]s?", escribir: "escrit[oa]s?",
+  ir: "va|vas|vamos|van|voy|fue|fuer\\w+|fui\\w*|iba\\w*|yendo|vaya\\w*|ido|ir|ire\\w*|iria\\w*", ver: "ve[ns]?|veo|vemos|vi|vio|viste|vimos|vier\\w+|vist[oa]s?|viendo|vea\\w*|veia\\w*|ver(?:e|as?|an?|emos|ia\\w*)?", dar: "da[ns]?|doy|damos|di|dio|diste|dimos|dier\\w+|dad[oa]s?|dando|de[ns]|demos|daba\\w*|dar(?:e|as?|an?|emos|ia\\w*)?", oir: "oigo|oye\\w*|oyo|oi\\w*", tener: "teng\\w+|tuv\\w+|tendr\\w+|ten", hacer: "hic\\w+|hizo|haga\\w*|hago|har[eai]\\w*|hech[oa]s?|haz", decir: "dij\\w+|dig\\w+|dir\\w+|dich[oa]s?|di",
+  poner: "pus\\w+|pong\\w+|puest[oa]s?|pondr\\w+|pon", venir: "vin\\w+|veng\\w+|vendr\\w+|ven", querer: "quis\\w+|querr\\w+", poder: "podr\\w+", saber: "sup\\w+|sep\\w+|sabr\\w+", traer: "traj\\w+|traig\\w+", caer: "caig\\w+", salir: "salg\\w+|saldr\\w+|sal", morir: "muert[oa]s?", romper: "rot[oa]s?", abrir: "abiert[oa]s?", escribir: "escrit[oa]s?",
   volver: "vuelt[oa]s?", descubrir: "descubiert[oa]s?", resolver: "resuelt[oa]s?", mantener: "mantuv\\w+|manteng\\w+", obtener: "obtuv\\w+|obteng\\w+", detener: "detuv\\w+|deteng\\w+",
 });
 const ENDING = "(?:[aeio]|[aeio]s|[aei]n|[aei]mos|[ai]d[oa]s?|(?:a|ie|e)ndo|[aei]r(?:e|a|as|an|on|emos|amos|ia\\w*)?|[ai]ba\\w*|ia\\w*|io|ier\\w*|[ai]ste\\w*)", CLITIC = "(?:me|te|se|nos|l[aeo]s?)*";
 /** Reconoce una traducción dentro de una frase, también conjugada: «cerrar» en «cierra la puerta». */
 export function seenAs(translation: string): RegExp {
   const parts = plain(translation).split(" ").map((w, i) => {
-    const verb = w.replace(/(?<=[aei]r)se$/, ""), stem = i === 0 && verb.match(/^(.+)[aei]r$/)?.[1];
+    const verb = w.replace(/(?<=[aei]r)se$/, ""), stem = i === 0 && verb.match(/^(\w+)[aei]r$/)?.[1];
     if (i === 0 && (CONJUGATED[verb] || (stem && stem.length > 1))) {
       // cerrar → cierra, contar → cuenta, pedir → pide; buscar → busqué, seguir → sigo, leer → leyó
       const root = (stem || "").replace(/[eou](?=(?:[^aeiou]|(?<=g)u)*$)/, (v) => ({ e: "(?:e|ie|i)", o: "(?:o|ue|u)", u: "(?:u|ue)" })[v]!)
         .replace(/c$/, "(?:c|qu|zc|z|j)").replace(/z$/, "(?:z|c)").replace(/g$/, "(?:g|gu|j)").replace(/gu$/, "gu?").replace(/([aeou]|\(\?:[^)]*\))$/, "$1y?");
-      return `(?:${[stem && root + ENDING, CONJUGATED[verb]].filter(Boolean).join("|")})${CLITIC}`;
+      return `(?:${[stem && stem.length > 1 && root + ENDING, CONJUGATED[verb]].filter(Boolean).join("|")})${CLITIC}`;
     }
-    return /z$/.test(w) ? `${w.slice(0, -1)}(?:z|ces)` : /..o$/.test(w) ? `${w.slice(0, -1)}[oa]s?` : `${escape(w)}(?:e?s)?`;
+    return /z$/.test(w) ? `${escape(w.slice(0, -1))}(?:z|ces)` : /..o$/.test(w) ? `${escape(w.slice(0, -1))}[oa]s?` : `${escape(w)}(?:e?s)?`;
   });
   return new RegExp(`(?<!\\p{L})${parts.join(" (?:\\w+ )?")}(?!\\p{L})`, "u");
 }
 /** Tan frecuentes en español que verlas en una frase no prueba nada. */
 const EVERYWHERE = /^(ser|estar|haber|que|de|a|en|no|el|la|los|las|lo|se|es|mas|muy|como|si|con|por|para|un|una|yo|su|al)$/;
-type Usage = ((translation: string, names?: Set<string>) => number) & { /** Hay frases bastantes para fiarse */ any: boolean };
-/** En qué parte de las frases traducidas aparece cada equivalencia. `names`: sustantivos que no cuentan para un verbo («almuerzo» no prueba «almorzar»). */
+type Usage = ((translation: string, names?: Pick<Set<string>, "has">) => number) & { /** Hay frases bastantes para fiarse */ any: boolean };
+/** En qué parte de las frases traducidas aparece cada equivalencia. `names`: lo que no cuenta: «almuerzo» no prueba «almorzar», ni «trabaja», «trabajo». */
 function usage(pairs: Pair[]): Usage {
   const all = pairs.map((p) => plain(p.es)), seen = new Map<string, string[]>();
   const any = all.length > 4;
-  return Object.assign((t: string, names?: Set<string>) => {
+  return Object.assign((t: string, names?: Pick<Set<string>, "has">) => {
     const key = plain(t);
     if (!any || EVERYWHERE.test(key)) return 0;
     let hits = seen.get(key);
     if (!hits) { const re = seenAs(t); seen.set(key, (hits = all.flatMap((x) => x.match(re)?.[0] ?? []))); }
-    return Math.max(0, hits.filter((x) => x === key || !names?.has(x)).length / all.length - (/^(ir|tener|hacer|poder|decir|bien|todo|ya)$/.test(key) ? 0.08 : 0));
+    return Math.max(0, hits.filter((x) => x === key || x === `${key}s` || !names?.has(x)).length / all.length - (/^(ir|tener|hacer|poder|decir|bien|todo|ya)$/.test(key) ? 0.08 : 0));
   }, { any });
 }
 
@@ -369,10 +372,11 @@ function weigh(entries: Entry[], spanish: SpanishEntry[], rows: Row[], tags: str
   const all = [...found.values()].filter((o) => !es || (en?.get(o.word) ?? 0) <= 20 * ((es.get(o.word) ?? 0) + 0.5));
   const odd = new Set(es ? all.filter((o) => !o.word.split(" ").every((w) => isHeard(w.toLowerCase(), es))) : []);
   const names = new Set(all.filter((o) => o.kind !== "v").map((o) => plain(o.word))), proof = new Map<string, number>();
+  const verbs = all.filter((o) => o.kind === "v").map((o) => seenAs(o.word)), conjugated = { has: (x: string) => verbs.some((re) => re.test(x)) };
   for (const o of all) {
     // «cabrito» va antes que «niño» en la fuente: sin frases que lo aclaren, decide cuál se oye más
     if (es && !used.any) o.score *= 1 + Math.min(1, Math.log10(1 + (es.get(o.word.toLowerCase()) ?? 0)) / 2.5);
-    const n = used(o.word, o.kind === "v" ? names : undefined);
+    const n = used(o.word, o.kind === "v" ? names : o.kind === "n" ? conjugated : undefined);
     o.score = o.score * (odd.has(o) ? 0.35 : SPAIN.test(o.word) ? 0.5 : 1) + (SPAIN.test(o.word) ? 10 : 40) * n * (o.place < UNUSED ? 1 : 0.5);
     proof.set(o.kind, Math.max(n, proof.get(o.kind) ?? 0));
   }
@@ -402,7 +406,7 @@ function best(all: Ranked[], plural = false): Ranked[] {
 export const rankTranslations = (entries: Entry[], spanish: SpanishEntry[] = [], rows: Row[] = [], tags: string[] = [], pairs: Pair[] = [], es?: Counts): string[] => best(weigh(entries, spanish, rows, tags, usage(pairs), { es })).map((o) => o.word);
 
 const stems = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? []).filter((w) => !/^(the|and|for|with|that|which|from|into|used|something|someone|one|etc|especially|usually|see|also)$/.test(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
-const POS_EN: Record<string, string> = { adj: "adjective", adv: "adverb", prep: "preposition", conj: "conjunction", pron: "pronoun", intj: "interjection", det: "determiner", num: "numeral" };
+export const POS_EN: Record<string, string> = { adj: "adjective", adv: "adverb", prep: "preposition", conj: "conjunction", pron: "pronoun", intj: "interjection", det: "determiner", num: "numeral" };
 /** La fuente principal pierde muchas traducciones («close» → «cerrar»): se cuelgan de la acepción que describe lo mismo. */
 export function attachTranslations(entries: Entry[], rows: Row[]) {
   for (const r of rows) {
@@ -486,6 +490,7 @@ export function pickAudio(rows: Row[], word: string, mine: string[] = [], other:
 export const spanishIpa = (rows: Row[]) => rows.flatMap((r) => r.sounds ?? []).flatMap((s) => {
   if (!s.ipa) return [];
   const tags = [...(s.tags ?? []), ...(s.raw_tags ?? [])].flatMap((t) => t.replace(/^[^:]*:\s*/, "").split(/, | y /)).flatMap((t) => {
+    if (/^(á|tó)(tona|tono|nica|nico)$/i.test(t.trim())) return [/^á/i.test(t.trim()) ? "unstressed" : "stressed"];
     const a = placeAccent(t.trim());
     // «London», «Texas»: dónde se grabó el audio, no de dónde es el AFI
     return a === "us" || a === "uk" ? (/american|EE|estados|^US|received|reino|^UK|^RP|british/i.test(t) ? [a.toUpperCase()] : []) : [t];
@@ -567,8 +572,8 @@ async function getSentences(word: string): Promise<Pair[] | undefined> {
   const found = listOf<NonNullable<Tatoeba["data"]>[number]>(r?.data, (s) => Array.isArray(s.translations))?.flatMap((s) => { const t = s.translations.find((t) => t.is_direct); return t ? [{ en: s.text, es: t.text }] : []; });
   return found ?? (saved.length ? saved : undefined);
 }
-// «Vosotros» y «vos» confunden a quien estudia en Colombia; lo demás solo resta. «contás» es voseo; «serás», «estás» y «quizás», no
-const FAR = /(?<!\p{L})(vos|sos|che|vosotr[oa]s|vuestr[oa]s?|os|\p{L}+(?:[áé]is|[íi]ais|abais|[aei]steis|[aeiu]rais|[aei]seis)|(?!(?:est|m|adem|quiz|jam|tom|comp|vir|g|nicol)ás)\p{L}+(?<!r)ás|(?:pod|ten|quer|sab|hac|cre|deb|pon|conoc|entend|com|le|parec|perd)és|(?:ven|dec|viv|sal|sent|segu)ís|(?:mir|and|esper|escuch|mastic|dej|tom|fij|call)á|(?:ven|dec|sal|segu)í|gilipollas)(?!\p{L})/iu;
+// «Vosotros» y «vos» confunden a quien estudia en Colombia; lo demás solo resta. «contás», «sentate» y «daos prisa» son de allá; «serás», «estás» y «quizás», no
+export const FAR = /(?<!\p{L})(vos|sos|che|vosotr[oa]s|vuestr[oa]s?|os|\p{L}+(?:[áé]is|[íi]ais|abais|[aei]steis|[aeiu]rais|[aei]seis)|(?!(?:est|m|adem|quiz|jam|tom|comp|vir|g|nicol)ás)\p{L}+(?<!r)ás|(?:pod|ten|quer|sab|hac|cre|deb|pon|conoc|entend|com|le|parec|perd)és|(?:ven|dec|viv|sal|sent|segu)ís|(?:mir|and|esper|escuch|mastic|dej|tom|fij|call)á|(?:ven|dec|sal|segu)í|gilipollas|me chupa un huevo|(?!(?:c|l|bacal)aos)\p{L}+aos|\p{L}+[aei]d(?:me|nos|l[aeo]s?)|(?:ven|sal|dec|abr|segu|ped|o)[ií]d|(?:mir|esper|habl|call|dej|escuch|tom|pas|entr|ayud|llam|and|par)ad|(?:hac|pon|ten|tra|com|le|mov|volv|corr)ed|(?:sent|par|qued|call|fij|and|acord|levant|cont|dej|mir|esper|ayud|prest|perdon|escuch|llam|apur)a(?:te|me|nos|l[aeo])|(?:dec|segu|ven|ped)i(?:me|te|l[aeo]))(?!\p{L})/iu;
 const LOCAL = /(?<!\p{L})(pilchas?|nafta|chachi|tronco|chaval\p{L}*|güey|guay|mola|coches?|ordenador|móvil|tío|cog[eií]\p{L}*|gasoil|patatas?|zumo)(?!\p{L})/iu;
 /** Las frases en que aparece esa palabra y no otra: «Polish» no vale para «polish», salvo si abre la frase. */
 function withWord(pairs: Pair[], word: string): Pair[] {
@@ -604,10 +609,10 @@ export function pickExamples(pairs: Pair[], translations: string[], max = 12): P
 // ----------------------------------------------------- De qué palabra es forma
 
 /** Coincidencias: «evening» no viene de «even», y quien busca «ground» casi nunca quiere el pasado de «grind». */
-const OWN = list("during evening morning according weed wicked rugged trigger drug willing beloved spick dogged crooked bonkers shenanigans caries laden abode overlay rid ground wound rose born bore bit lay dove stove rent shore remains headquarters odds thanks news bummer clothes goods customs riches manners overalls briefs hives glasses pants jeans scissors stairs data media series species lighter cooler cleaner stranger number flatter rather next near upper inner outer utter latter lesser more most less least further farther mine people");
+const OWN = list("shorts sis during evening morning according weed wicked rugged trigger drug willing beloved spick dogged crooked bonkers shenanigans caries laden abode overlay rid ground wound rose born bore bit lay dove stove rent shore remains headquarters odds thanks news bummer clothes goods customs riches manners overalls briefs hives glasses pants jeans scissors stairs data media series species lighter cooler cleaner stranger number flatter rather next near upper inner outer utter latter lesser more most less least further farther mine people");
 /** Los «-ing» que se usan sobre todo como verbo. En los demás manda su propio significado: «building», «meeting». */
 const VERBISH = list("being having doing going making getting coming looking taking saying giving trying thinking talking waiting running showing keeping knowing leaving seeing telling helping holding hearing finding losing eating drinking driving playing putting letting bringing sitting standing walking using turning calling asking wearing paying sending falling buying selling winning flying sleeping crying laughing singing dancing swimming killing dying lying hiding watching listening speaking staying moving breaking stealing choosing staring counting stopping beating picking remembering catching screaming praying jumping digging signing hitting sticking wasting chasing joking kidding guessing passing fighting working feeling happening starting wondering ringing hanging grunting shouting");
-const ODD_FORM = /dialect|nonstandard|rare|archaic|obsolete|proscribed|eye dialect/i;
+const ODD_FORM = /dialect|nonstandard|rare|archaic|obsolete|proscribed|eye dialect|now (colloquial|informal)/i;
 
 /** De las formas iguales de una misma palabra se dice una sola cosa: «pasado y participio». */
 function firstForm(forms: Lemma[], heard: (w: string) => number): Lemma | undefined {
@@ -619,14 +624,17 @@ function firstForm(forms: Lemma[], heard: (w: string) => number): Lemma | undefi
 }
 const BOTH = "plural y tercera persona";
 // Las que no empiezan igual que su base; cualquier otra es un error de la fuente («tired», de «cansar»)
-const SUPPLETIVE = /^(be|go|good|well|bad|ill|badly|i|far|little|many|much)$/i;
+const SUPPLETIVE = /^(be|go|eat|good|well|bad|ill|badly|i|far|little|many|much)$/i;
 export function lemmaOf(word: string, own: Spanish[], forms: Lemma[], entries: Entry[], heard: (w: string) => number = () => 0): Lemma | undefined {
   if (MODALS.has(word) || OWN.has(word)) return;
-  const ok = (f: Lemma) => f.word.toLowerCase().replace(/\.$/, "") !== word.toLowerCase() && (f.relation === "escritura incorrecta" || f.word[0].toLowerCase() === word[0].toLowerCase() || SUPPLETIVE.test(f.word) || !/pasado|participio|plural|-ing|persona/.test(f.relation));
+  // «I have saw» lo dice alguna gente, y por eso figura como participio: no hay que enseñarlo
+  const wrong = (s: Sense) => /participle/.test(s.def) && ODD_FORM.test(s.labels.join() + s.def.replace(/ of .*/, ""));
+  const never = (base: string) => { const all = entries.flatMap((e) => e.senses).filter((s) => /participle/.test(s.def) && formOf(s.def)?.word === base); return all.length > 0 && all.every(wrong); };
+  const ok = (f: Lemma) => f.word.toLowerCase().replace(/\.$/, "") !== word.toLowerCase() && !(f.relation === "participio" && never(f.word)) && (f.relation === "escritura incorrecta" || f.word[0].toLowerCase() === word[0].toLowerCase() || SUPPLETIVE.test(f.word) || !/pasado|participio|plural|-ing|persona/.test(f.relation));
   // «untill»: si todo es antiguo, vale lo antiguo
   const dead = entries.every((e) => e.senses.every((s) => s.old)), real = own.length || forms.length || heard(word) > 5;
   const english = entries.map((e) => {
-    const now = e.senses.filter((s) => !s.old || dead);
+    const now = e.senses.filter((s) => (!s.old || dead) && !wrong(s));
     return { n: now.length, forms: now.map((s) => {
       const short = own.length ? undefined : shortFor(s.def);
       const f = real && ODD_FORM.test(s.labels.join() + s.def) ? undefined : (formOf(s.def) ?? (short && !/ /.test(short.word) && heard(short.word) > 5 ? short : undefined));
@@ -637,15 +645,15 @@ export function lemmaOf(word: string, own: Spanish[], forms: Lemma[], entries: E
   if (own.length) {
     // «arms»: la española solo dice que es de «to arm»; la inglesa añade que es el plural
     const all = [...given, ...whole.filter((x) => /pasado|participio|-ing|ativo$/.test(x.relation) || given.some((g) => g.word === x.word))].filter((x) => x.relation !== "variante" && (x.relation !== "forma en -ing" || VERBISH.has(word)));
-    const f = firstForm(all, heard);
-    // «means» también es plural de «mean», pero como sustantivo ya significa otra cosa
-    return f?.relation === BOTH && own.some((e) => e.pos === "sustantivo") ? { ...f, relation: "tercera persona del singular" } : f;
+    return firstForm(all, heard);
   }
   const some = english.flatMap((e) => e.forms).filter((f) => f !== undefined), total = english.reduce((n, e) => n + e.n, 0);
   // «TV»: la primera acepción es «abreviatura de television»; las demás son siglas raras
   const short = english[0]?.forms[0];
   if (short && /^(abreviatura|contracción)$/.test(short.relation)) return short;
-  return all.find((f) => f.relation === "forma en -ing" && VERBISH.has(word)) ?? (given.length || all.some((f) => f.relation === "escritura incorrecta") || (english[0]?.n && english[0].forms.every(Boolean)) || some.length * 2 >= total ? firstForm([...all, ...some], heard) : undefined);
+  // «drank» también es, en jerga, un jarabe para la tos: el pasado de un verbo corriente va antes
+  const past = english.some((e) => e.forms[0]?.relation.startsWith("pasado") && heard(e.forms[0].word) > 3);
+  return all.find((f) => f.relation === "forma en -ing" && VERBISH.has(word)) ?? (past || given.length || all.some((f) => f.relation === "escritura incorrecta") || (english[0]?.n && english[0].forms.every(Boolean)) || some.length * 2 >= total ? firstForm([...all, ...some], heard) : undefined);
 }
 
 // -------------------------------------------------- Lo que ninguna fuente trae
@@ -654,7 +662,7 @@ export function lemmaOf(word: string, own: Spanish[], forms: Lemma[], entries: E
  * Palabras gramaticales, que las fuentes explican en vez de traducir; muy oídas en videos y mal resueltas allí;
  * y las que en Colombia se dicen de otro modo que en las fuentes, que miran a España.
  */
-const BY_HAND: Record<string, string[]> = table({
+export const BY_HAND: Record<string, string[]> = table({
   the: ["el", "la", "los", "las"], a: ["un", "una"], an: ["un", "una"], this: ["este", "esta", "esto"], that: ["que", "ese", "esa", "eso", "aquel"], these: ["estos", "estas"], those: ["esos", "esas", "aquellos"],
   I: ["yo"], you: ["tú", "usted", "ustedes", "te"], he: ["él"], she: ["ella"], it: ["eso", "ello", "lo", "la"], we: ["nosotros", "nosotras"], they: ["ellos", "ellas"], me: ["me", "mí", "a mí"], him: ["lo", "le", "él"], her: ["ella", "su", "la", "le"], us: ["nos", "nosotros"], them: ["ellos", "los", "las", "les"],
   your: ["tu", "su", "tus", "sus"], its: ["su", "sus"], myself: ["yo mismo", "me", "mí mismo"], yourself: ["tú mismo", "te", "ti mismo"], one: ["uno", "una", "un"],
@@ -682,7 +690,9 @@ const BY_HAND: Record<string, string[]> = table({
   "kind of": ["más o menos", "un poco", "algo así como"], "sort of": ["más o menos", "un poco", "algo así como"], "of course": ["claro", "por supuesto"], "figure out": ["descubrir", "entender", "resolver"], "find out": ["descubrir", "enterarse de"], "a lot": ["mucho", "un montón"], "a lot of": ["mucho", "muchos"], "at all": ["para nada", "en absoluto"], "right now": ["ahora mismo"], "as well": ["también"], "by the way": ["por cierto", "a propósito"], "no way": ["ni hablar", "no puede ser", "de ninguna manera"],
   "come on": ["vamos", "anda", "por favor"], "go ahead": ["adelante", "seguir adelante"], "hang out": ["pasar el rato", "salir"], "pick up": ["recoger", "contestar", "aprender"], "used to": ["solía", "acostumbrado a"], "supposed to": ["se supone que"], "even though": ["aunque", "a pesar de que"], "at least": ["al menos", "por lo menos"], "instead of": ["en vez de", "en lugar de"], "as long as": ["siempre que", "mientras"], "in case": ["por si", "en caso de que"], "each other": ["el uno al otro", "entre sí"],
   "you know": ["¿sabes?", "tú sabes"], "I mean": ["o sea", "quiero decir"], "show up": ["aparecer", "presentarse"], "end up": ["terminar", "acabar"], "turn out": ["resultar"], "work out": ["hacer ejercicio", "salir bien", "resolver"], "make sure": ["asegurarse de"], "let go": ["soltar", "dejar ir"], "run out of": ["quedarse sin"], "get rid of": ["deshacerse de"], "get along": ["llevarse bien"], "catch up": ["ponerse al día", "alcanzar"], "make up": ["inventar", "reconciliarse", "maquillar"],
-  "look forward to": ["tener ganas de", "esperar con ilusión", "no ver la hora de"], "break a leg": ["mucha suerte", "que te vaya bien"],
+  "look forward to": ["tener ganas de", "esperar con ilusión", "no ver la hora de"], "break a leg": ["mucha suerte", "que te vaya bien"], "take care": ["cuídate", "cuidar", "encargarse de"], "get away with": ["salirse con la suya", "salir impune"], "freak out": ["perder el control", "enloquecer", "asustarse"], "show off": ["presumir", "lucirse"],
+  "hit the road": ["ponerse en camino", "irse"], "no big deal": ["no es para tanto", "no pasa nada"], "piece of cake": ["pan comido", "muy fácil"], fridge: ["nevera", "refrigerador"], popcorn: ["crispetas", "palomitas de maíz"], shorts: ["pantalones cortos", "pantaloneta"], guts: ["agallas", "tripas"], sis: ["hermana"], gotcha: ["te tengo", "ya entendí", "caíste"],
+  btw: ["por cierto", "a propósito"], brb: ["ya vuelvo"], omg: ["ay, Dios mío"], idk: ["no sé"], imo: ["en mi opinión"], tbh: ["la verdad", "para ser sincero"], ngl: ["la verdad", "no te voy a mentir"], lmao: ["me muero de risa", "jajaja"],
 });
 /** Dos palabras con la misma escritura: cada una con su sonido y lo que significa, primero la más oída. */
 type Reading = { us: string; uk: string; translations: string[] };
@@ -696,8 +706,8 @@ const TWINS: Record<string, [Reading, Reading]> = table({
   bass: [reading("/beɪs/", "/beɪs/", "bajo"), reading("/bæs/", "/bæs/", "lubina", "róbalo")], read: [reading("/ɹiːd/", "/ɹiːd/", "leer"), reading("/ɹɛd/", "/ɹɛd/", "leyó", "leído")],
   resume: [reading("/ɹɪˈzum/", "/ɹɪˈzjuːm/", "reanudar", "seguir"), reading("/ˈɹɛz.ə.meɪ/", "/ˈɹɛz.jʊ.meɪ/", "currículum", "hoja de vida")],
 });
-/** La fuente da varias sin decir cuál es la británica. */
-const ONLY_UK: Record<string, string> = table({ been: "/biːn/" });
+/** La fuente da varias sin decir cuál es la de cada lado, o solo la que se come las letras («yi»). */
+const BY_EAR: Record<string, { us?: string; uk?: string }> = table({ been: { uk: "/biːn/" }, "thank you": { uk: "/ˈθæŋk ˌjuː/" }, you: { us: "/ju/", uk: "/juː/" } });
 const WHO: Record<string, string[]> = {
   i: ["soy", "estoy", "he", "voy a", "había", "-ré («iré», «haré»)"], you: ["eres", "estás", "has", "vas a", "habías", "-rás («irás», «harás»)"], he: ["es", "está", "ha", "va a", "había", "-rá («irá», «hará»)"], we: ["somos", "estamos", "hemos", "vamos a", "habíamos", "-remos («iremos», «haremos»)"], they: ["son", "están", "han", "van a", "habían", "-rán («irán», «harán»)"],
 };
@@ -710,14 +720,14 @@ function contraction(word: string): string[] | undefined {
   if (not) return NOT[not[1]];
   const f = m && WHO[/^(she|it|that|there|who|what|where|how|here)$/.test(m[1]) ? "he" : m[1]];
   if (!f) return;
-  const be = m[1] === "there" ? ["hay"] : m[1] === "what" ? ["qué es", "qué está"] : m[1] === "who" ? ["quién es", "quién está"] : m[1] === "where" ? ["dónde está", "dónde es"] : m[1] === "how" ? ["cómo está", "cómo es"] : m[1] === "here" ? ["aquí está", "aquí tienes"] : f.slice(0, 2);
-  return m[2] === "ve" ? [f[2]] : m[2] === "ll" ? [f[3], f[5]] : m[2] === "d" ? ["-ría («iría», «haría»)", f[4]] : m[2] === "s" && !/^(there|what|who|where|how|here)$/.test(m[1]) ? [...be, f[2]] : be;
+  const be = m[1] === "there" ? ["hay"] : m[1] === "that" ? ["eso es", "ese es"] : m[1] === "what" ? ["qué es", "qué está"] : m[1] === "who" ? ["quién es", "quién está"] : m[1] === "where" ? ["dónde está", "dónde es"] : m[1] === "how" ? ["cómo está", "cómo es"] : m[1] === "here" ? ["aquí está", "aquí tienes"] : f.slice(0, 2);
+  return m[2] === "ve" ? [f[2]] : m[2] === "ll" ? [f[3], f[5]] : m[2] === "d" ? ["-ría («iría», «haría»)", f[4]] : m[2] === "s" && !/^(there|that|what|who|where|how|here)$/.test(m[1]) ? [...be, f[2]] : be;
 }
 
 // --------------------------------------------------------------- Consulta
 
 /** Plazo de una consulta: `soon` espera a una fuente secundaria mientras quede tiempo y anota si faltó algo. */
-function budget(ms: number) {
+export function budget(ms: number) {
   const end = Date.now() + ms;
   const b = {
     partial: false,
@@ -731,7 +741,7 @@ function budget(ms: number) {
   };
   return b;
 }
-type Budget = ReturnType<typeof budget>;
+export type Budget = ReturnType<typeof budget>;
 
 type Page = { word: string; raw?: RawWord | null; rows: Row[]; own: Spanish[]; forms: Lemma[]; entries: Entry[]; english: Promise<Row[] | undefined>; also?: SpanishHit };
 export class SourceDown extends Error {}
@@ -764,23 +774,24 @@ async function openPage(word: string, b: Budget): Promise<Page> {
 
 /** Cuánto dice una página por sí misma: 0 si no existe o solo remite a otra mayúscula («tv» → «TV»). */
 const weight = (p: Page) => (p.own.length || p.forms.length ? 99 : p.entries.flatMap((e) => e.senses).filter((s) => s.formOf?.toLowerCase() !== p.word.toLowerCase()).length);
-const onlyNames = (p: Page) => p.own.length > 0 && p.own.every((e) => e.senses.every((s) => /^(apellido|nombre (de pila|propio)|hipocorístico)/i.test(s.text)));
+const onlyNames = (p: Page) => p.own.length > 0 && p.own.every((e) => e.senses.every((s) => /^(apellido|nombre (de pila|propio|personal)|hipocorístico)/i.test(s.text)));
 const small = (w: string) => w.toLowerCase().replace(/(?<![\p{L}'-])i(?=$|[ '])/gu, "I");
 const capital = (w: string) => w.split(" ").map((x, i) => (i && /^(of|the|and|in|on|to|a|an|for)$/.test(x) ? x : x[0].toUpperCase() + x.slice(1))).join(" ");
 const heard = async (w: string, b: Budget) => (await b.soon(getCounts("en")))?.get(w.toLowerCase()) ?? 0;
 
 /** Qué página corresponde a lo que se escribió: con otras mayúsculas, sin «to» ni «'s»… O la respuesta, si no es inglés o no existe. */
-async function findPage(input: string, low: string, b: Budget): Promise<Page | Result> {
+async function findPage(input: string, low: string, b: Budget, sure: boolean, tags: Promise<Muse[] | undefined>): Promise<Page | Result> {
   // «dr», «ai»: al tocar una palabra de una frase se pierden las mayúsculas
-  const sure = low in BY_HAND ? undefined : [capital(low), low.toUpperCase()].find((w) => w in BY_HAND);
-  if (sure) return openPage(sure, b);
+  const known = low in BY_HAND ? undefined : [capital(low), low.toUpperCase()].find((w) => w in BY_HAND);
+  if (known) return openPage(known, b);
   const typed = input === low || !/\p{Lu}/u.test(input) ? undefined : openPage(input, b);
   typed?.catch(() => {}); // si falla, se verá al esperarla
   let page = await openPage(low, b);
   // «Polish» y «polish» son palabras distintas; «Will» con mayúscula es solo un nombre
   if (typed) {
-    const p = await typed;
-    if (weight(p) && (weight(page) <= 3 || (p.own.length && !onlyNames(p)))) page = p;
+    // «John» no es el baño; «General» sigue siendo «general», que antes que nada es adjetivo
+    const p = await typed, kinds = (await b.soon(tags))?.[0]?.tags, name = kinds?.[0] === "n" && kinds.includes("prop") && !GRAMMAR.has(low);
+    if (weight(p) && (name || weight(page) <= 3 || (p.own.length && !onlyNames(p)))) page = p;
   }
   const spanishSays = page.own.length || page.forms.length, none = !weight(page), senses = page.entries.flatMap((e) => e.senses);
   if (!spanishSays) {
@@ -794,8 +805,8 @@ async function findPage(input: string, low: string, b: Budget): Promise<Page | R
     const rare = !!hit && !none && (await heard(low, b)) < 8;
     // «resume», «archive»: también son inglés. Solo gana el español si se oye muchísimo más: «casa», «grande»
     const usual = rare && !(low in BY_HAND) ? await b.soon(getCounts("es")) : undefined, mine = (usual?.get(low) ?? 0) > 10 * ((await heard(low, b)) + 0.3);
-    if (hit && !english && (none || mine)) return { found: false, spanish: hit.spanish, suggestions: await similar(low, b, 1, 5), partial: b.partial };
-    if (rare && !hit.spanish.meanings[0].text.toLowerCase().split(/\P{L}+/u).includes(low)) page.also = hit.spanish;
+    if (hit && !english && (none || (mine && !sure))) return { found: false, spanish: true, suggestions: [], partial: b.partial };
+    if (rare && !/^\p{Lu}/u.test(input) && !hit.spanish.meanings[0].text.toLowerCase().split(/\P{L}+/u).includes(low)) page.also = hit.spanish;
     if (proper) page = proper;
     else if (none) {
       const bare = low.replace(/^(to|an?|the) (?=.{2})/, "").replace(/(?<=\p{L}{2})'s?$/u, "").replace(/(?<= .+) (of|to|with|for|on|from|at|in)$/, "");
@@ -827,14 +838,15 @@ function mainFirst(entries: Entry[], word: string): Entry[] {
   });
 }
 
-export async function lookup(input: string): Promise<Result> {
+/** `sure`: se pidió la inglesa, aunque se use mucho más en español («sin», «pie»). */
+export async function lookup(input: string, sure = false): Promise<Result> {
   const b = budget(SOON), low = small(input), words = low.split(/[ -]/), article = /^(the|an?)$/;
   // Todo se pide a la vez; cada cosa se espera más abajo, cuando hace falta
   const aside = {
     tags: getMuse(`words?sp=${enc(low)}&md=fp&max=1`), talk: getTalk(low), pairs: getSentences(low), heard: getCounts("en"), known: getCounts("es"),
     parts: words.length > 1 && words.length < 6 ? Promise.all(words.map((w) => (article.test(w) ? [] : getRows(ES, w)))) : undefined,
   };
-  const page = await findPage(input, low, b);
+  const page = await findPage(input, low, b, sure, aside.tags);
   if ("found" in page) return page;
 
   const { word, own, forms } = page, muse = (await b.soon(aside.tags))?.[0];
@@ -866,9 +878,9 @@ export async function lookup(input: string): Promise<Result> {
 
   const [talk, english, pairs, parts, usual] = await Promise.all([b.soon(aside.talk), b.soon(page.english), b.soon(aside.pairs), aside.parts && b.soon(aside.parts), b.soon(aside.known)]);
   // «break a leg» → «¡mucha mierda!»: las groserías, solo cuando la palabra inglesa lo es
-  const decent = RUDE.test(word) || /^(motherf|bastard|bullshit|crap|butt|balls|boob|damn|goddamn|hell|poop|fart)/.test(word) ? () => true : (t?: string) => !RUDE_ES.test(t ?? "");
+  const rude = RUDE.test(word) || /^(motherf|bastard|bullshit|crap|butt|balls|boob|damn|goddamn|hell|poop|fart)/.test(word), decent = (t?: string) => rude || !RUDE_ES.test(t ?? "");
   for (const r of english ?? []) r.translations = r.translations?.filter((t) => decent(t.word));
-  for (const s of entries.flatMap((e) => e.senses.flatMap(flat))) s.es = s.es.filter(decent);
+  for (const s of entries.flatMap((e) => e.senses.flatMap(flat))) [s.es, s.examples] = [s.es.filter(decent), s.examples.filter((x) => rude || !RUDE.test(x))];
   attachTranslations(entries, english ?? []);
   const said = withWord(pairs ?? [], word), used = usage(said);
   // «kid»: «cabrito» va primero en la fuente, pero en las frases casi siempre es «niño». Y «please» es antes «por favor» que «satisfacer»
@@ -881,12 +893,16 @@ export async function lookup(input: string): Promise<Result> {
   const spanishInOrder = spanish.map((e, i) => ({ e, at: i - 4 * proof[i] })).sort((a, b) => a.at - b.at).map((x) => x.e);
   let meanings = translate(word, { entries, spanish, english: english ?? [], tags, lemma, base: base ?? [], used, lists: { es: usual, en: counts } });
   // «eyes» es también «él mira», pero casi siempre «ojos»; «looks», al revés
-  if (lemma?.relation === BOTH && said.length > 4) lemma.relation = meanings[0]?.kind === "v" ? "tercera persona del singular" : "plural";
+  if (lemma?.relation === BOTH) lemma.relation = meanings[0]?.kind === "v" ? "tercera persona del singular" : "plural";
   // «eyes»: ojos; «bigger» no es «grande», sino «más grande»
   if (lemma?.relation === "plural") meanings = meanings.filter((m) => m.kind !== "v").map((m) => (m.base ? { ...m, word: pluralize(m.word) } : m));
   if (/ativo$/.test(lemma?.relation ?? "")) meanings = meanings.map((m) => (m.base ? { ...m, word: `${lemma!.relation === "comparativo" ? "más" : "el más"} ${m.word}` } : m));
   const common = /^\p{Ll}/u.test(word);
-  const translations = uniq(meanings.map((m) => (common && !/^Dios/.test(m.word) ? m.word[0].toLowerCase() + m.word.slice(1) : m.word)).filter(decent));
+  const allWays = uniq(meanings.map((m) => (common && !/^Dios/.test(m.word) ? m.word[0].toLowerCase() + m.word.slice(1) : m.word)).filter(decent)), ours = allWays.filter((t) => !FAR.test(t));
+  // «John» no es «Juan, Iván, Fulano»: basta con saber que es un nombre
+  const named = onlyNames(page) || (!own.length && /^\p{Lu}/u.test(word) && entries.some((e) => /given name|surname/.test(e.senses[0].def)));
+  if (named) entries.sort((x, y) => Number(/name|proper/.test(y.pos)) - Number(/name|proper/.test(x.pos)));
+  const translations = named ? ["nombre propio"] : ours.length ? ours : allWays; // «os adoro» sobra si está «te adoro»
   const idioms = uniq(page.rows.flatMap((r) => (r.idioms ?? []).map((i) => i.word)));
   const expressions = twoCases ? idioms : rankExpressions(word, talk ?? [], { idioms, verb: entries.some((e) => e.pos === "verb"), pairs: said, counts });
   const companions = pickCompanions(word, main ?? "", (await b.soon(Promise.resolve(company))) ?? [], expressions, counts);
@@ -895,7 +911,7 @@ export async function lookup(input: string): Promise<Result> {
   const code = (pos: string) => CODES.find(([re]) => re.test(pos))?.[1], voiced = entries.filter((e) => e.us || e.uk);
   const first = voiced.find((e) => !lemma && code(e.pos) === meanings[0]?.kind) ?? voiced[0], alike = entries.filter((e) => same(e.us, first?.us) || same(e.uk, first?.uk)), backup = spanishIpa(page.rows);
   const both = TWINS[word];
-  const say = (a: "us" | "uk") => both?.[0][a] ?? (a === "uk" ? ONLY_UK[word] : undefined) ?? first?.[a] ?? alike.find((e) => e[a])?.[a] ?? pickIpa(backup, a, article.test(word)) ?? joinIpa(words, parts, a);
+  const say = (a: "us" | "uk") => both?.[0][a] ?? BY_EAR[word]?.[a] ?? first?.[a] ?? alike.find((e) => e[a])?.[a] ?? pickIpa(backup, a, article.test(word)) ?? joinIpa(words, parts, a);
   // «starts» trae «stɑːts» sin decir que es británico: en EE. UU. la erre siempre suena
   const american = say("us"), us = american && /[aeiou]r(?![aeiouyr])/i.test(word) && !/[ɹɚɝ]/.test(american) ? undefined : american, uk = say("uk"), mine = [us, uk].flatMap((x) => (x ? [respell(x)] : []));
   const other = entries.flatMap((e) => [e.us, e.uk]).flatMap((x) => (x && !mine.includes(respell(x)) ? [respell(x)] : []));
@@ -907,6 +923,12 @@ export async function lookup(input: string): Promise<Result> {
   const books = freqOf(known) || 0, films = counts?.get(word.toLowerCase()) ?? 0;
   const frequency = GRAMMAR.has(word.toLowerCase()) ? Math.max(books, films, 100) : isName || words.length > 1 || /'/.test(word) || (!films && books < 100) ? undefined : Math.max(books, films);
   const examples = pickExamples(said, translations), wiki = enc(word.replace(/ /g, "_"));
+  const shapes = await Promise.all(formsOf(entries, word).map(async (f) => {
+    // «Gave up» no tiene frases guardadas aparte: salen de las de «gave»
+    const real = withWord(await savedSentences(f.word.split(" ")[0]), f.word);
+    const uses = f.kinds.map(({ kind, sure }) => ({ kind, sure, example: OURS[f.word]?.[kind] ?? pickExamples(real.filter((p) => shows(p.en, kind, f.word, f.word === word)), translations, 1)[0] }));
+    return { word: f.word, uses: uses.filter((u) => u.sure || u.example).map(({ kind, example }) => ({ kind, example })) };
+  }));
   const sources: [unknown, string, string][] = [
     [entries.length, "Wiktionary", page.raw?.source?.url ?? `https://en.wiktionary.org/wiki/${wiki}`],
     [page.rows.length, "Wikcionario", `https://es.wiktionary.org/wiki/${wiki}`],
@@ -918,18 +940,20 @@ export async function lookup(input: string): Promise<Result> {
   return {
     found: true, partial: b.partial,
     data: {
-      word, us, uk, audio, frequency, lemma, translations: both ? both.flatMap((x) => x.translations) : translations, twin, spanishToo: page.also, spanish: spanishInOrder.map(({ pos, senses }) => ({ pos, senses })), entries, expressions, companions, examples,
+      word, us, uk, audio, frequency, lemma, translations: both ? both.flatMap((x) => x.translations) : translations, twin, spanishToo: page.also, spanish: spanishInOrder.map(({ pos, senses }) => ({ pos, senses: senses.filter((s) => decent(s.text)) })).filter((e) => e.senses.length), entries, forms: shapes, expressions, companions, examples,
       sources: sources.flatMap(([yes, name, url]) => (yes ? [{ name, url }] : [])),
     },
   };
 }
 
-/** El AFI de una locución, palabra por palabra. Si ninguna lleva acento, recae en la última: «give ˈup», «break a ˈleg». */
+/** El AFI de una locución, palabra por palabra. Si ninguna lleva acento, recae en la última que no sea una preposición: «give ˈup», «break a ˈleg», «come ˈup with». */
 function joinIpa(words: string[], rows: (Row[] | undefined)[] | undefined, accent: "us" | "uk"): string | undefined {
-  const all = rows?.map((r, i) => (words[i] === "the" ? "ðə" : words[i] === "a" ? "ə" : words[i] === "an" ? "ən" : pickIpa(spanishIpa(r ?? []), accent)?.slice(1, -1)));
+  const all = rows?.map((r, i) => (TWINS[words[i]] ? TWINS[words[i]][0][accent].slice(1, -1) : words[i] === "the" ? "ðə" : words[i] === "a" ? "ə" : words[i] === "an" ? "ən" : pickIpa(spanishIpa(r ?? []), accent)?.slice(1, -1)));
   if (!all?.length || !all.every(Boolean)) return;
   const said = all.join(" ").replace(/ðə(?= ˈ?[ɪiʊuɛeəɜɝɚæʌɑɒɔao])/g, "ði");
-  return `/${/ˈ/.test(said) ? said : said.replace(/([^ ]+)$/, "ˈ$1")}/`;
+  // Pero «where are you ˈfrom»
+  const last = words.findLastIndex((w) => !/^(of|to|with|for|at|from|as)$/.test(w)), strong = last < 0 || /^(i|you|he|she|it|we|they)$/.test(words[last]) ? words.length - 1 : last;
+  return `/${/ˈ/.test(said) ? said : said.split(" ").map((x, i) => (i === strong ? `ˈ${x}` : x)).join(" ")}/`;
 }
 
 /** «amigo» → «amigos», «canción» → «canciones», «joven» → «jóvenes», «arma de fuego» → «armas de fuego». */
@@ -947,18 +971,19 @@ export function pluralize(w: string): string {
 function translate(word: string, d: { entries: Entry[]; spanish: Spanish[]; english: Row[]; tags: string[]; lemma?: Lemma; base: Row[]; used: Usage; lists: Lists }): Pick<Ranked, "word" | "kind" | "base">[] {
   // Lo puesto a mano ya está en orden
   const byHand = (list: string[], base = false) => list.map((word, i): Ranked => ({ word, score: 40 - i, place: 0, kind: "", base }));
-  const hand = BY_HAND[word] ?? contraction(word);
+  const hand = BY_HAND[word] ?? (/^\p{Lu}{3,}$/u.test(word) ? BY_HAND[word.toLowerCase()] : undefined) ?? contraction(word);
   if (hand) return byHand(hand);
   const { lemma } = d, own = weigh(d.entries, d.spanish, d.english, d.tags, d.used, d.lists), degree = /ativo$/.test(lemma?.relation ?? "");
   let all = own;
   if (lemma && !(degree && own.some((o) => /^ad/.test(o.kind)))) {
     // «ran» trae las del verbo «run»; «thought», además, lo suyo: «pensamiento»
-    const verb = /pasado|participio|persona|presente|-ing/.test(lemma.relation) && lemma.relation !== BOTH, from = readSpanish(d.base, lemma.word).entries, right = from.filter((e) => (degree ? /^ad/ : verb ? /^verb/ : /./).test(e.pos));
+    const verb = /pasado|participio|persona|presente|-ing/.test(lemma.relation) && lemma.relation !== BOTH, from = readSpanish(d.base, lemma.word).entries, right = from.filter((e) => (degree ? /^ad/ : verb ? /^verb/ : lemma.relation === BOTH ? /^(sust|verb)/ : /./).test(e.pos));
     // «places» son «lugares», no «poneres»: de lo puesto a mano también hay que saber qué es verbo o adjetivo
     const says = (re: RegExp) => new Set(from.filter((e) => re.test(e.pos)).flatMap((e) => e.senses.flatMap((s) => equivalents(s.text).map(plain)))), nouns = says(/^sust/), verbs = says(/^verb/), adjectives = says(/^adj/);
     const isA = (w: string) => (nouns.has(plain(w)) ? "n" : verbs.has(plain(w)) || /[aei]rse$/.test(w) ? "v" : adjectives.has(plain(w)) ? "adj" : "");
     const hand = byHand(BY_HAND[lemma.word] ?? [], true).map((o) => ({ ...o, kind: isA(o.word) || (/^\p{L}+[aei]r$/u.test(o.word) ? "v" : "n") })), want = degree ? "adj" : verb ? "v" : lemma.relation === "plural" ? "n" : undefined, fits = hand.filter((o) => !want || o.kind === want);
-    const base = hand.length ? (fits.length ? fits : hand) : weigh([], right.length ? right : from, [], [], d.used, d.lists).map((o) => ({ ...o, base: true }));
+    // «kidding» es de «kid», bromear, y lo puesto a mano de «kid» es solo «niño»: entonces manda el diccionario
+    const base = fits.length || (hand.length && !right.length) ? (fits.length ? fits : hand) : weigh([], right.length ? right : from, [], [], d.used, d.lists).map((o) => ({ ...o, base: true }));
     // «closed» es antes «cerrado» que «cerrar»
     const less = own.length && d.tags[0] === "adj" ? base : own, merged = new Map<string, Ranked>();
     for (const o of [...base, ...own]) {
@@ -986,19 +1011,22 @@ async function fromSpanish(word: string, b: Budget, deep = true): Promise<{ span
     let text = short ?? s.glosses?.at(-1) ?? "";
     while (/\([^()]*\)/.test(text)) text = text.replace(/\([^()]*\)/g, " "); // los hay anidados
     text = text.replace(/\s+/g, " ").replace(/(^|[,;] )to (?=\w)/g, "$1").replace(/ ([,;])/g, "$1").replace(/[.:,; ]+$/, "").trim();
-    if (!text || text.length > 60 || / \.\.\./.test(text) || RUDE.test(text) || /sexual/.test(text) || (!short && (s.form_of || s.alt_of)) || seen.has(text) || s.tags?.some((t) => (short ? /vulgar/ : /form-of|alt-of|vulgar|slang|obsolete|archaic|dated|rare|historical/).test(t))) return [];
+    if (!text || text.length > 60 || / \.\.\./.test(text) || RUDE.test(text) || /sexual|stripper/.test(text) || (s.tags?.some((t) => ELSEWHERE.test(t)) && !s.tags.some((t) => /colombia|latin-america/i.test(t))) || (!short && (s.form_of || s.alt_of)) || seen.has(text) || s.tags?.some((t) => (short ? /vulgar/ : /form-of|alt-of|vulgar|slang|obsolete|archaic|dated|rare|historical/).test(t))) return [];
     seen.add(text);
     return [{ pos: POS_EN[r.pos] ?? r.pos, text }];
   }));
+  const from = rows?.flatMap((r) => r.senses).flatMap((s) => s.form_of ?? s.alt_of ?? [])[0]?.word;
+  // «son» es antes de «ser» que un son cubano
+  const form = deep && !!from && ((await b.soon(getCounts("es")))?.get(from) ?? 0) > 1000;
   // «streaming» es la misma en los dos idiomas: se responde en inglés
-  if (meanings.length) return meanings[0].text.toLowerCase() === plain(word) ? undefined : { spanish: { word, meanings: meanings.slice(0, 12) }, exact: deep };
+  if (meanings.length && !form) return meanings[0].text.toLowerCase() === plain(word) ? undefined : { spanish: { word, meanings: meanings.slice(0, 12) }, exact: deep };
   if (!deep) return;
-  const base = rows?.flatMap((r) => r.senses).flatMap((s) => s.form_of ?? s.alt_of ?? [])[0]?.word ?? near?.find((m) => m.word !== word && plain(m.word) === plain(word))?.word ?? capital(word);
+  const base = from ?? near?.find((m) => m.word !== word && plain(m.word) === plain(word))?.word ?? capital(word);
   return base === word ? undefined : fromSpanish(base, b, false);
 }
 
 /** Cuántas teclas las separan; cambiar dos de sitio cuenta como una. */
-const distance = (a: string, b: string) => {
+export const distance = (a: string, b: string) => {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
@@ -1007,11 +1035,17 @@ const distance = (a: string, b: string) => {
   }
   return d[a.length][b.length];
 };
+/** Las de esa lista que se escriben casi igual, la más usada primero. */
+export function near(word: string, heard?: Counts): string[] {
+  const p = plain(word), far = p.length > 5 ? 2 : 1;
+  return [...(heard ?? [])].filter(([w, n]) => n > 1 && /^[\p{L}']+$/u.test(w) && Math.abs(w.length - p.length) <= far).map(([w, n]) => ({ w, n, d: distance(p, plain(w)) })).filter((x) => x.d <= far && x.w !== word).sort((x, y) => x.d - y.d || y.n - x.n).slice(0, 5).map((x) => x.w);
+}
 /** Palabras parecidas por cómo se escriben o cómo suenan, la más cercana primero. `common`: cuánto deben oírse, por millón. */
 async function similar(word: string, b: Budget, max = 3, common = 0.5): Promise<string[]> {
-  const [near, sound, counts] = await Promise.all([b.soon(getMuse(`sug?max=10&s=${enc(word)}`)), b.soon(getMuse(`words?sl=${enc(word)}&max=12`)), b.soon(getCounts("en"))]);
+  const [spelled, sound, counts] = await Promise.all([b.soon(getMuse(`sug?max=10&s=${enc(word)}`)), b.soon(getMuse(`words?sl=${enc(word)}&max=12`)), b.soon(getCounts("en"))]);
   const heard = (w: string) => counts?.get(w) ?? 0, far = Math.min(max, Math.max(1, Math.floor(word.length / 3)));
-  return uniq([...(near ?? []), ...(sound ?? [])].map((m) => m.word)).map((w) => ({ w, d: distance(word, w) }))
+  // Datamuse no adivina «thnaks» ni «peolpe»
+  return uniq([...near(word, counts), ...[...(spelled ?? []), ...(sound ?? [])].map((m) => m.word)]).map((w) => ({ w, d: distance(word, w) }))
     .filter((x) => x.w !== word && x.d <= far && !RUDE.test(x.w) && (!counts || heard(x.w) >= common)).sort((a, b) => a.d - b.d || heard(b.w) - heard(a.w)).map((x) => written(x.w)).slice(0, 5);
 }
 
@@ -1040,6 +1074,78 @@ export async function phrases(word: string): Promise<{ list: Phrase[]; partial: 
   return { list: found.filter((p) => p !== undefined), partial: b.partial };
 }
 
+// ------------------------------------------------------------- Frases sueltas
+
+/** Lo que empieza así casi siempre es una frase hecha en el momento: si no está en la lista de locuciones, no vale la pena preguntarle al diccionario. */
+const SAYS = /^(i|i'(m|ve|ll|d)|you('\w+)?|we('\w+)?|they('\w+)?|s?he('\w+)?|it('\w+)?|that's|there('s)?|this|these|those|what('\w+)?|where('\w+)?|when|why|who('\w+)?|how('\w+)?|let|let's|let me|do|does|did|is|are|am|was|were|can|could|would|will|should|have|has|my|your|his|our|their|please|thank|thanks|\w+n't)$/i;
+const titled = (s: string) => s.replace(/(?<![\p{L}'-])i(?=$|[ ',.?!])/gu, "I").replace(/(?<!\.)\.$/, "");
+/** Las frases guardadas que contienen esa: se buscan por su palabra menos corriente. */
+async function around(text: string, counts?: Counts): Promise<Pair[]> {
+  const bare = small(text).replace(/[^\p{L}\p{N}' ]+/gu, ""), rare = bare.split(" ").sort((a, b) => (counts?.get(a.toLowerCase()) ?? 0) - (counts?.get(b.toLowerCase()) ?? 0))[0];
+  const re = new RegExp(`(?<![\\p{L}'])${escape(bare)}(?![\\p{L}'])`, "iu");
+  return (await savedSentences(rare)).filter((p) => re.test(p.en.replace(/[’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, "")));
+}
+/** Cómo la tradujo alguien, sin lo que aquí nadie dice («daos prisa», «sentate») ni repetir la misma con otros signos. */
+async function translated(text: string): Promise<string[]> {
+  const all = (await exact(text, "en")).filter((p) => !FAR.test(p.es) && !LOCAL.test(p.es) && (RUDE.test(text) || !RUDE_ES.test(p.es))).map((p) => asGloss(p.es, p.en));
+  return all.filter((t, i) => all.findIndex((x) => exactKey(x) === exactKey(t)) === i);
+}
+/** Una frase que no está en el diccionario: sin red, lo que se sabe de ella por las frases guardadas. */
+async function phrasePage(text: string, counts?: Counts): Promise<Result> {
+  const word = titled(text), [same, more] = await Promise.all([translated(text), around(text, counts)]);
+  const translations = BY_HAND[small(cleanWord(text) ?? "")] ?? same, examples = pickExamples(more, [], 6);
+  const data: WordData = { word, phrase: true, audio: [], translations, spanish: [], entries: [], expressions: [], companions: [], examples, sources: same.length || examples.length ? [{ name: "Tatoeba", url: "https://tatoeba.org" }] : [] };
+  return { found: true, data };
+}
+/** ¿Tiene página propia? undefined: no se supo a tiempo. */
+async function hasPage(low: string): Promise<boolean | undefined> {
+  const bare = low.replace(/^(to|an?|the) /, "");
+  if (isListed(low) || isListed(bare) || BY_HAND[low] || BY_HAND[capital(low)]) return true;
+  if (low.split(" ").length > 6 || SAYS.test(low.split(" ")[0])) return false;
+  if (bare !== low && !bare.includes(" ")) return true; // «to run», «the house»
+  const all = await within(Promise.all([getRows(EN, low), getRows(ES, low), getRows(EN, capital(low))]), 1000);
+  return all?.some((r) => r?.length) ? true : all?.every((r) => r) ? false : undefined;
+}
+/** Sin el apóstrofo, como se escribe de prisa lo que se oyó: «cant», «hes», «whats». Las que son otra palabra («its», «were», «well», «ill») se quedan. */
+const CLIPPED = /(?<![\p{L}'])(?:(?:ai|are|ca|could|did|does|do|had|has|have|is|must|need|should|was|were|wo|would)n(?=t)|i(?=m|ve)|(?:you|they)(?=re|ve|ll)|we(?=ve)|y(?=all)|(?:he|she|that|what|there|here|where|who|how)(?=s))(?=(?:t|m|re|ve|ll|all|s)(?![\p{L}']))/giu;
+/** Lo escrito en la caja: palabra, expresión o frase corta. undefined si no es ninguna. */
+export async function search(input: string | null, sure = false): Promise<Result | undefined> {
+  const raw = input?.replace(/[’‘`´]/g, "'").replace(/\.{2,}/g, "…").replace(CLIPPED, "$&'").replace(/^\s*lets (?=\p{L})/iu, "let's "), text = cleanPhrase(raw) ?? raw?.match(/^\s*(\d+(?:[/:-]\d+|%))\s*$/)?.[1], word = cleanWord(raw);
+  if (!text) return;
+  const many = text.includes(" "), [en, es] = await Promise.all([within(getCounts("en"), 1500), within(getCounts("es"), 1500)]);
+  const spanish: Result = { found: false, spanish: true, suggestions: [] };
+  if (!sure && likelier(text, en ?? new Map(), es ?? new Map()) === "es" && (many || !word || es?.has(word.toLowerCase()) || !en?.has(word.toLowerCase()))) return spanish;
+  if (!many) {
+    // Sin las listas no se sabe si es más española: esa respuesta no se guarda una semana
+    const unsure = !en || !es;
+    if (!word) return { ...(await phrasePage(text, en)), partial: unsure }; // «24/7», «1st»: no están en el diccionario, pero se dicen
+    const w = word.toLowerCase(), r = await lookup(word, sure);
+    // «come», «red», «once»: al abrir la inglesa se avisa de lo que es en español
+    if (!r.found || r.data.spanishToo || GRAMMAR.has(w) || (es?.get(w) ?? 0) < 8 || /^\p{Lu}/u.test(r.data.word)) return { ...r, partial: r.partial || unsure };
+    const b = budget(1200), also = (await fromSpanish(w, b))?.spanish;
+    // «times» también sería de «timar», que casi no se oye
+    if (also && (also.word === w || (es?.get(also.word) ?? 0) > 5) && !also.meanings[0].text.toLowerCase().split(/\P{L}+/u).includes(w)) r.data.spanishToo = also;
+    return { ...r, partial: r.partial || b.partial || unsure };
+  }
+  const low = word && small(word), page = low ? await hasPage(low) : false;
+  if (!low || !page) return { ...(await phrasePage(text, en)), partial: page === undefined || !en || !es };
+  const r = await lookup(word!, sure).catch(() => undefined);
+  if (r?.found && BY_HAND[low] && r.data.word !== low) r.data = { ...r.data, word: low, us: undefined, uk: undefined, audio: [], translations: BY_HAND[low] }; // «run out of» abre la de «run out»
+  else if (r?.found && !BY_HAND[r.data.word]) {
+    // Primero las que dan el diccionario y quien la tradujo. De las demás, si es una frase entera («get out of here»), las de quien la tradujo entera;
+    // si no, las que más salen en las frases: «so far» es «hasta ahora», no «¡qué lejos!»
+    const known = r.data.translations, said = await translated(text), like = (x: string) => known.find((t) => exactKey(t) === exactKey(x)), used = usage(await around(text, en));
+    const both = said.flatMap((x) => like(x) ?? []), others = known.filter((t) => !both.includes(t)), fresh = said.filter((x) => !like(x)).slice(0, 2);
+    r.data.translations = [...both, ...(isSaying(r.data) || !used.any ? [...fresh, ...others] : [...others, ...fresh].sort((a, b) => used(b) - used(a)))];
+  }
+  return r?.found || (r && "spanish" in r) ? r : { ...(await phrasePage(text, en)), partial: !r || r.partial };
+}
+
+/** Una sola frase de hasta 9 palabras y 80 caracteres, con sus comas y números. */
+export function cleanPhrase(input: string | null | undefined): string | undefined {
+  const s = (input ?? "").normalize("NFC").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").replace(/[’‘`´]/g, "'").replace(/[\s()[\]]+/g, " ").replace(/^[\s"“”«»\-–—,;:.]+|[\s"“”«»\-–—,;:]+$/g, "");
+  return s.length <= 80 && s.split(" ").length <= 9 && /\p{L}/u.test(s) && !/[<>{}\\|^~=_*#@\n]|https?:/.test(s) ? s : undefined;
+}
 /** Normaliza lo que escribe la persona; undefined si no parece una palabra. */
 export function cleanWord(input: string | null | undefined): string | undefined {
   const w = (input ?? "").normalize("NFC").replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "").replace(/[’‘`´]/g, "'").replace(/[\u2010-\u2015]/g, "-")

@@ -1,14 +1,15 @@
 "use client";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@/lib/nav";
+import { usePlace } from "@/lib/nav";
 import type { Sky as Engine } from "@/lib/sky";
 
 /** Vive en el layout: el cielo es uno solo y sigue ahí al cambiar de pantalla. */
 export function Sky() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [sky, setSky] = useState<Engine>();
-  const place = `${usePathname()}?${useQuery() ?? ""}`;
+  const path = usePathname(), at = usePlace();
+  const place = `${path}?${at?.w || at?.at}`;
 
   useEffect(() => {
     let engine: Engine | undefined, gone = false;

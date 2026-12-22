@@ -22,14 +22,14 @@ async function complete(url: string) {
 export function useGet<T>(url: string | undefined) {
   const [, repaint] = useReducer(next, 0);
   const [turn, retry] = useReducer(next, 0);
-  const [bad, setBad] = useState<{ url: string; error: string; offline: boolean }>();
+  const [bad, setBad] = useState<{ url: string; error: string; offline: boolean; useless: boolean }>();
 
   useEffect(() => {
     if (!url || cache.has(url)) return;
     const ctl = new AbortController();
     setBad(undefined);
     (async () => {
-      let error: string | undefined = FAILED;
+      let error: string | undefined = FAILED, useless = false;
       try {
         const r = await fetch(url, { signal: ctl.signal });
         const body = await r.json();
@@ -38,10 +38,10 @@ export function useGet<T>(url: string | undefined) {
           cache.set(url, body);
           if (r.headers.has("X-Provisional")) void complete(url).then(repaint);
           error = undefined;
-        } else if (typeof body?.error === "string") error = body.error;
+        } else if (typeof body?.error === "string") [error, useless] = [body.error, r.status === 400];
       } catch {} // sin red, o una respuesta que no es JSON
       if (ctl.signal.aborted) return;
-      if (error) setBad({ url, error, offline: !navigator.onLine });
+      if (error) setBad({ url, error, offline: !navigator.onLine, useless });
       else repaint();
     })();
     return () => ctl.abort();
@@ -56,5 +56,5 @@ export function useGet<T>(url: string | undefined) {
     return () => removeEventListener("online", again);
   }, [offline]);
 
-  return { data: url ? (cache.get(url) as T | undefined) : undefined, error: mine?.error, offline, retry };
+  return { data: url ? (cache.get(url) as T | undefined) : undefined, error: mine?.error, offline, /** Lo que se pidió no sirve: repetirlo daría lo mismo */ useless: mine?.useless ?? false, retry };
 }

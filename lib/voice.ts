@@ -20,9 +20,19 @@ export type VoiceSnapshot = {
   error: string | null;
 };
 type Request = { key: string; text: string; accent?: Accent; slow?: boolean; url?: string };
-type Options = { accent?: Accent; slow?: boolean; url?: string; /** Avisa cuando empieza a sonar cada una */ onPart?: (i: number) => void };
+/** `lang: "es"`: la voz española. `ipa`: esos sonidos, con sus signos, y no los de leer el texto suelto. `gap`: segundos hasta la siguiente. */
+export type Part = { key: string; text: string; lang?: "es"; slow?: boolean; ipa?: string; gap?: number };
+type Options = {
+  accent?: Accent; slow?: boolean; url?: string;
+  /** Avisa cuando empieza a sonar cada una */
+  onPart?: (i: number) => void;
+  /** Segundos de silencio al final, que también se pueden cortar */
+  rest?: number;
+  /** Lo que se dirá después: se prepara mientras suena esto */
+  next?: Part[];
+};
 /** Lo que se dice de un tirón, y a cuál de las partes pedidas pertenece. */
-type Breath = { text: string; of: number };
+type Breath = { text: string; of: number; as: Accent | "es"; slow: boolean; ipa?: string; gap: number };
 
 const SLOW = 0.65;
 const SAVED = "dic:voz-natural";
@@ -30,7 +40,7 @@ const SAVED = "dic:voz-natural";
 /** Emojis y marcas que una voz leería en voz alta: «cara sonriente», «asterisco». */
 const NOISE = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{1F1E6}-\u{1F1FF}\u200D\uFE0F*_~]+/gu;
 const clean = (s: string) => s.replace(NOISE, " ").replace(/ +(?=[,.;:?!](?!\d))/g, "");
-const PAUSES = [/[,;:—–](?= )/g, / (?=(?:and|but|so|because|that|which|who|when|while|if) )/g, / /g];
+const PAUSES = [/[,;:—–](?= )/g, / (?=(?:and|but|so|because|that|which|who|when|while|if|y|pero|porque|que|cuando) )/g, / /g];
 /** Una frase muy larga tardaría medio minuto en empezar a sonar: se corta donde se haría una pausa. */
 function breaths(s: string): string[] {
   if (s.length <= 140) return [s];
@@ -38,12 +48,16 @@ function breaths(s: string): string[] {
   const at = PAUSES.map((re) => [...head.matchAll(re)].map((m) => m.index + 1).filter((i) => i > 40).at(-1)).find(Boolean) ?? 130;
   return [s.slice(0, at).trim(), ...breaths(s.slice(at).trim())];
 }
+const inBreaths = (parts: Part[], accent: Accent, slow: boolean) => parts.flatMap((p, of) =>
+  (p.ipa ? [p.text] : splitSentences(clean(p.text)).flatMap(breaths)).map((text, i, all): Breath => ({ text, of, as: p.lang ?? accent, slow: p.slow ?? slow, ipa: p.ipa, gap: (i === all.length - 1 ? p.gap : undefined) ?? 0.25 })));
 
 let snap: VoiceSnapshot = { engine: "system", natural: "off", progress: 0, playing: null, busy: null, error: null };
 const server = snap;
 const subs = new Set<() => void>();
 /** Voces en inglés del dispositivo; undefined mientras no se sabe. */
-let voices: SpeechSynthesisVoice[] | undefined;
+let voices: SpeechSynthesisVoice[] | undefined, spanish: SpeechSynthesisVoice[] = [];
+/** ¿El dispositivo trae voz para todo esto? */
+const able = (parts: { as: Breath["as"] }[]) => (parts.length ? parts : [{ as: "us" }]).every(({ as }) => (as === "es" ? spanish : voices)?.length);
 function set(p: Partial<VoiceSnapshot>) {
   snap = { ...snap, ...p };
   snap.engine = snap.natural === "ready" ? "natural" : !voices || voices.length ? "system" : "none";
@@ -65,7 +79,9 @@ function start(): Promise<void> {
   return (started ??= (async () => {
     const synth = window.speechSynthesis as SpeechSynthesis | undefined;
     const look = () => {
-      voices = (synth?.getVoices() ?? []).filter((v) => /^en\b/i.test(v.lang.replace("_", "-")));
+      const all = synth?.getVoices() ?? [];
+      voices = all.filter((v) => /^en\b/i.test(v.lang.replace("_", "-")));
+      spanish = all.filter((v) => /^es\b/i.test(v.lang.replace("_", "-")));
       set({});
     };
     // La lista llega tarde (Chrome) o nunca (Brave en Linux, que además avisa con la lista vacía)
@@ -108,19 +124,20 @@ function playClip(url: string, slow: boolean, began: () => void): Promise<void> 
 }
 
 // macOS lista primero voces de broma («Albert», «Bells»): solo se elige por nombre entre las buenas; si no hay, decide el sistema.
-const GOOD = /natural|neural|premium|enhanced|google|samantha|ava|daniel|serena|aria|jenny|sonia|zira|hazel/i;
+const GOOD = /natural|neural|premium|enhanced|google|samantha|ava|daniel|serena|aria|jenny|sonia|zira|hazel|paulina|m[oó]nica|sabina|salom[eé]/i;
+/** En español, primero una voz de América Latina. */
+const HOME = { us: /^en-US/i, uk: /^en-GB/i, es: /^es-(?!ES)/i };
 let uttered: SpeechSynthesisUtterance | undefined; // sin una referencia viva, Chrome pierde el aviso de que terminó
 /** Frase por frase: de corrido, Chrome se calla a los 15 segundos. */
-async function playSystem(parts: Breath[], accent: Accent, slow: boolean, live: () => boolean, began: (of: number) => void): Promise<void> {
-  const lang = accent === "uk" ? "en-GB" : "en-US";
-  const own = voices!.filter((v) => v.lang.replace("_", "-").startsWith(lang));
-  const chosen = (own.length ? own : voices!).find((v) => GOOD.test(v.name)) ?? (own.length ? null : voices![0]);
+async function playSystem(parts: Breath[], live: () => boolean, began: (of: number) => void): Promise<void> {
   for (const part of parts) {
     if (!live()) return;
+    const all = part.as === "es" ? spanish : voices!, own = all.filter((v) => HOME[part.as].test(v.lang.replace("_", "-")));
+    const chosen = (own.length ? own : all).find((v) => GOOD.test(v.name)) ?? (own.length ? null : all[0]);
     const u = (uttered = new SpeechSynthesisUtterance(part.text));
     u.voice = chosen;
-    u.lang = chosen?.lang ?? lang;
-    u.rate = slow ? SLOW : 1;
+    u.lang = chosen?.lang ?? own[0].lang.replace("_", "-");
+    u.rate = part.slow ? SLOW : 1;
     await new Promise<void>((ok, no) => {
       const mute = setTimeout(() => { speechSynthesis.cancel(); no(new Error("no responde")); }, 5000);
       halt = () => { clearTimeout(mute); speechSynthesis.cancel(); ok(); };
@@ -138,6 +155,7 @@ const RATE = 24000;
 const IDLE = 5 * 60_000;
 type Pcm = Float32Array<ArrayBuffer>;
 type Reply = { progress?: number; ready?: true; saved?: boolean; pcm?: Pcm; error?: string };
+const NO_SPANISH = "No se pudo descargar la voz en español. Revisa tu conexión y vuelve a intentarlo.";
 let opened: Promise<Worker> | undefined;
 let close = (_why?: Error) => {};
 let saved = true;
@@ -167,6 +185,8 @@ function open(online = false): Promise<Worker> {
       if (data.progress !== undefined) { if (snap.natural === "loading") set({ progress: data.progress }); }
       else if (data.ready) { ready = true; saved = data.saved!; ok(worker); rest(); }
       else if (data.pcm) { job?.ok(data.pcm); job = undefined; rest(); }
+      // Ya abierto, lo único que se baja es la voz española: si no llega, las demás siguen sirviendo
+      else if (ready && data.error === "red") { job?.no(new Error(NO_SPANISH)); job = undefined; rest(); }
       else lost(data.error!);
     };
     worker.postMessage({ online });
@@ -203,7 +223,9 @@ function keep(id: string, pcm: Pcm): Pcm {
 }
 
 /** Los sonidos de una frase: los mismos que se ven escritos y con los que se califica a la persona. Con los signos que dan la entonación. */
-async function sounds(text: string, accent: Accent): Promise<string> {
+async function sounds({ text, as: accent, ipa }: Breath): Promise<string> {
+  if (ipa) return ipa;
+  if (accent === "es") return (await import("./say-es.ts")).sayEs(text);
   const { sayText } = await import("./say.ts");
   const said = (await sayText(text, accent)).flatMap(({ words }) => words.map(({ text, ipa }, i) => {
     const sign = text.match(/[,.;:?!…—–-]+(?=[^\p{L}\p{N}]*$)/u)?.[0] ?? "";
@@ -212,19 +234,19 @@ async function sounds(text: string, accent: Accent): Promise<string> {
   return said.some((s) => /\p{L}/u.test(s)) ? said.join(" ") : "";
 }
 
-/** Genera una frase, o la recuerda. Devuelve undefined si no hay nada que decir o la persona ya pasó a otra cosa. */
-async function make(text: string, accent: Accent, slow: boolean, live: () => boolean): Promise<Pcm | undefined> {
-  const id = `${accent}${slow ? " lento" : ""}: ${text}`;
+/** Genera una frase, o la recuerda. Devuelve undefined si no hay nada que decir o la persona ya pasó a otra cosa. `soon`: es para después. */
+async function make(part: Breath, live: () => boolean, soon = false): Promise<Pcm | undefined> {
+  const { as: accent, slow } = part, id = `${accent}${slow ? " lento" : ""}: ${part.ipa ?? part.text}`;
   for (;;) {
     const known = made.get(id);
     if (known) return keep(id, known);
-    const [worker, ipa] = await Promise.all([open(), sounds(text, accent)]);
+    const [worker, ipa] = await Promise.all([open(), sounds(part)]);
     if (!live() || !ipa) return;
     if (!job) {
       clearTimeout(idle);
       let ok!: (pcm: Pcm) => void, no!: (e: Error) => void;
       const pcm = new Promise<Pcm>((yes, fail) => { ok = yes; no = fail; });
-      job = { id, long: text.length > 60, pcm, ok, no };
+      job = { id, long: !soon && part.text.length > 60, pcm, ok, no };
       worker.postMessage({ ipa, accent, slow });
       return keep(id, await pcm);
     }
@@ -240,8 +262,8 @@ function unlock() {
   ctx ??= new AudioContext({ sampleRate: RATE });
   if (ctx.state !== "running") ctx.resume().catch(() => {});
 }
-/** Suena en cuanto está la primera frase; las demás se preparan mientras tanto. */
-async function playNatural(parts: Breath[], accent: Accent, slow: boolean, live: () => boolean, began: (of: number) => void): Promise<void> {
+/** Suena en cuanto está la primera frase; las demás, y lo que se dirá después, se preparan mientras tanto. */
+async function playNatural(parts: Breath[], next: Breath[], live: () => boolean, began: (of: number) => void): Promise<void> {
   const nodes: AudioBufferSourceNode[] = [], volume = new GainNode(ctx!);
   volume.connect(ctx!.destination);
   const cut = new Promise<undefined>((ok) => {
@@ -253,7 +275,7 @@ async function playNatural(parts: Breath[], accent: Accent, slow: boolean, live:
   });
   let at = 0, ended: Promise<unknown> | undefined;
   for (const part of parts) {
-    const pcm = await Promise.race([make(part.text, accent, slow, live), cut]);
+    const pcm = await Promise.race([make(part, live), cut]);
     if (!live()) return;
     if (!pcm) continue;
     const buffer = new AudioBuffer({ length: pcm.length, sampleRate: RATE }), node = new AudioBufferSourceNode(ctx!, { buffer });
@@ -263,20 +285,27 @@ async function playNatural(parts: Breath[], accent: Accent, slow: boolean, live:
     node.start((at = Math.max(at, ctx!.currentTime)));
     // Se prepara antes de tiempo: se avisa cuando de verdad empieza a sonar
     setTimeout(began, (at - ctx!.currentTime) * 1000, part.of);
-    at += buffer.duration + 0.25;
+    at += buffer.duration + part.gap;
     nodes.push(node);
   }
+  void (async () => { for (const part of next) if (live()) await make(part, live, true); })().catch(() => {}); // si falla, se verá al decirlo
   await Promise.race([ended, cut]);
 }
 
+/** Un silencio, que también se puede cortar. */
+const hush = (seconds: number) => new Promise<void>((ok) => {
+  const t = setTimeout(ok, seconds * 1000);
+  halt = () => { clearTimeout(t); ok(); };
+});
+
 let turn = 0; // cada toque anula al anterior
-/** Se resuelve cuando termina de sonar, se detiene o falla (el motivo queda en `error`). No lanza. */
-async function say(parts: { key: string; text: string }[], { accent = "us", slow = false, url, onPart }: Options): Promise<void> {
+/** Se resuelve cuando termina de sonar (true), se detiene o falla (el motivo queda en `error`). No lanza. */
+async function say(parts: Part[], { accent = "us", slow = false, url, onPart, rest = 0, next = [] }: Options): Promise<boolean> {
   voice.stop();
   unlock();
   const mine = turn, live = () => mine === turn;
-  const said = parts.flatMap((p, of) => splitSentences(clean(p.text)).flatMap(breaths).map((text): Breath => ({ text, of })));
-  let on = -1;
+  const said = inBreaths(parts, accent, slow);
+  let on = -1, whole = false, why = "";
   const began = (of = 0) => {
     if (!live() || of === on) return;
     on = of;
@@ -284,29 +313,37 @@ async function say(parts: { key: string; text: string }[], { accent = "us", slow
     onPart?.(of);
   };
   /** true si ya no hay que probar otra voz: terminó, se cortó a la mitad o la persona pasó a otra cosa. */
-  const done = (play: Promise<void>) => play.then(() => true, () => {
-    if (on >= 0 && live()) set({ error: "Se cortó el audio. Vuelve a intentarlo." });
+  const done = (play: Promise<void>) => play.then(async () => {
+    if (rest && live()) { set({ busy: null, playing: null }); await hush(rest); }
+    whole = live();
+    return true;
+  }, (e: Error) => {
+    if (e.message === NO_SPANISH) why = NO_SPANISH;
+    if (on >= 0 && live()) set({ error: why || "Se cortó el audio. Vuelve a intentarlo." });
     return on >= 0 || !live();
   });
   set({ busy: parts[0]?.key ?? null, error: null });
   try {
-    if (url && (await done(playClip(url, slow, began)))) return;
+    if (url && (await done(playClip(url, slow, began)))) return whole;
     await start();
     if (snap.natural !== "ready") await heard;
-    if (!live()) return;
+    if (!live()) return false;
     // Sin voz en el dispositivo se espera a que termine la descarga en vez de quedarse callado
-    if (snap.natural === "ready" || (snap.natural === "loading" && !voices?.length)) {
-      if (await done(playNatural(said, accent, slow, live, began))) return;
+    if (snap.natural === "ready" || (snap.natural === "loading" && !able(said))) {
+      if (await done(playNatural(said, inBreaths(next, accent, slow), live, began))) return whole;
       await heard;
     }
-    if (voices?.length && live() && (await done(playSystem(said, accent, slow, live, began)))) return;
+    if (able(said) && live() && (await done(playSystem(said, live, began)))) return whole;
     if (live() && !snap.error)
       set({
         error:
-          snap.natural === "ready" ? "No se pudo preparar el audio. Vuelve a intentarlo."
-          : voices?.length ? "La voz de tu dispositivo no responde. Prueba con la voz natural."
+          why ? why
+          : snap.natural === "ready" ? "No se pudo preparar el audio. Vuelve a intentarlo."
+          : able(said) ? "La voz de tu dispositivo no responde. Prueba con la voz natural."
+          : said.some((p) => p.as === "es") ? "Tu navegador no trae voz en español. Descarga la voz natural para oír a la guía."
           : "Tu navegador no trae voz en inglés.",
       });
+    return false;
   } finally {
     if (live()) set({ busy: null, playing: null });
   }
@@ -315,6 +352,8 @@ export const voice = {
   speak: ({ key, text, ...options }: Request) => say([{ key, text }], options),
   /** Varias frases de corrido: mientras suena una se prepara la siguiente. */
   read: say,
+  /** Lo que pasa ahora, para quien no es un componente. */
+  now: () => snap,
   stop(): void {
     turn++;
     halt();

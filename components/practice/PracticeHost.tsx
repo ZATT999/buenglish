@@ -7,8 +7,8 @@ import { EAR_MODEL } from "@/lib/ear-model";
 import type { SpeechScore } from "@/lib/ear-score";
 import { practice, useSessions, type Session } from "@/lib/practice";
 import { sayText } from "@/lib/say";
-import type { SaidSentence, WordResponse } from "@/lib/types";
-import { useGet } from "@/lib/use-get";
+import type { SaidSentence } from "@/lib/types";
+import { useWord } from "@/lib/use-word";
 import { useVoice, voice } from "@/lib/voice";
 import { Icon, type IconName } from "../icons";
 import { Said } from "../Said";
@@ -71,7 +71,7 @@ function Item({ text, es, known }: { text: string; es?: string; known?: SaidSent
   const mine = accent.use(), e = useEar(), v = useVoice();
   const one = !/\s/.test(text.trim()), what = one ? "palabra" : "frase";
   // De una palabra suelta se aprovechan la grabación humana y la traducción de su ficha
-  const { data: found } = useGet<WordResponse>(one ? `/api/word?w=${encodeURIComponent(text.toLowerCase())}` : undefined);
+  const { data: found } = useWord(one ? text.toLowerCase() : undefined);
   const word = found?.found ? found.data : undefined;
   const url = word?.audio.find((a) => a.accent === mine)?.url;
   const meaning = es || word?.translations.slice(0, 3).join(", ");

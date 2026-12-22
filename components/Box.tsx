@@ -1,23 +1,30 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useFill } from "@/lib/box";
-import { go, tidy } from "@/lib/nav";
-import { openText } from "@/lib/text-store";
+import { placeOf } from "@/lib/language";
+import { go, hrefOf, tidy } from "@/lib/nav";
+import { openAny } from "@/lib/open";
+import type { Shelf } from "@/lib/library";
+import { level as chosen, readingHref, type Mode } from "@/lib/reading";
+import type { Suggestion } from "@/lib/types";
 import { useGet } from "@/lib/use-get";
 import { Icon } from "./icons";
 
-const WHAT = "Una palabra, una frase o un texto";
-/** Hasta cuatro palabras sin puntuación puede ser una expresión del diccionario; lo demás es un texto para explicar. */
-const isText = (s: string) => /\n|[.?!…]$|[.?!,;:…] /.test(s) || s.split(" ").length > 4;
+const WHAT = "Escribe en inglés o en español", TOPIC = "Un tema: fútbol, el espacio…";
+/** Lo que ya hay escrito para leer. */
+export const SHELF = "/api/reading?list=1";
+export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** Para comparar lo que se va escribiendo con lo sugerido: «como e» ya es el comienzo de «¿Cómo estás?». */
+const bare = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f¿¡]/g, "").toLowerCase();
 
-/** La caja para todo: decide sola si lo escrito se busca o se explica. */
-export function Box({ home }: { home: boolean }) {
+/** La caja para todo: decide sola si lo escrito se busca o se explica. Con `mode` se está practicando, y lo escrito es el tema del texto. */
+export function Box({ home, mode }: { home: boolean; mode?: Mode }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [asked, ask] = useState("");
-  const [list, setList] = useState<string[]>([]);
+  const [list, setList] = useState<Suggestion[]>([]);
 
   useFill((t) => {
     setText(t);
@@ -27,27 +34,30 @@ export function Box({ home }: { home: boolean }) {
   });
 
   const typed = tidy(text);
-  const short = typed.length <= 40 && !isText(text.trim());
+  const long = !mode && placeOf(text) === "text", short = typed.length <= 40 && !long;
   useEffect(() => {
     const t = setTimeout(() => ask(short ? typed : ""), 130);
     return () => clearTimeout(t);
   }, [typed, short]);
   // Cerrada la lista no hay petición: lo que llegue tarde ya no abre nada
-  const { data } = useGet<string[]>(open && asked ? `/api/suggest?s=${encodeURIComponent(asked)}` : undefined);
+  const { data } = useGet<Suggestion[]>(open && asked && !mode ? `/api/suggest?s=${encodeURIComponent(asked)}` : undefined);
+  const { data: shelf } = useGet<Shelf>(mode ? SHELF : undefined);
   useEffect(() => void (data && setList(data)), [data]);
   // Mientras llega la respuesta de lo último escrito, se depura la lista anterior en vez de vaciarla
   const fresh = data && asked === typed;
-  const options = open && short && typed ? list.filter((w) => fresh || w.startsWith(typed.toLowerCase())).slice(0, 7) : [];
+  const topics = () => [...new Set((shelf ?? []).flatMap((r) => [r.theme, r.topic]))].filter((t) => ` ${bare(t)}`.includes(` ${bare(typed)}`)).map((t): Suggestion => ({ w: cap(t), es: true }));
+  const options = open && short && typed ? (mode ? topics() : list.filter((o) => fresh || bare(o.w).startsWith(bare(typed)))).slice(0, 7) : [];
   const shown = options.length > 0;
 
   const close = () => { setOpen(false); setActive(-1); };
-  const send = (word?: string) => {
+  const send = (o?: Suggestion) => {
     const raw = text.trim();
-    if (!word && !typed) return field.current?.focus();
+    if (!o && !typed) return field.current?.focus();
     close();
     setText("");
-    if (word || !isText(raw)) go(word ?? typed);
-    else openText(raw);
+    if (mode) go(readingHref({ topic: o?.w ?? typed.slice(0, 80), level: chosen.get(), n: 0 }, mode));
+    else if (o) go(hrefOf(o.w, o.es ? "es" : "en"));
+    else openAny(raw);
   };
   const keys = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
@@ -79,21 +89,21 @@ export function Box({ home }: { home: boolean }) {
   // En la portada se puede escribir de una vez; en celular no, porque abriría el teclado encima
   useEffect(() => {
     if (home && matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
-  }, [home]);
+  }, [home, mode]);
 
   return (
     <form className="box" role="search" onSubmit={(e) => { e.preventDefault(); send(); }} onClick={(e) => e.target === e.currentTarget && field.current?.focus()}>
       <textarea
         ref={field} value={text} rows={1} lang="en" enterKeyHint="search" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={5000}
-        placeholder={home ? WHAT : "Otra palabra, frase o texto"} aria-label={WHAT}
+        placeholder={mode ? (home ? TOPIC : "Otro tema") : home ? WHAT : "Otra, en inglés o en español"} aria-label={mode ? "Tema del texto" : WHAT}
         role="combobox" aria-autocomplete="list" aria-expanded={shown} aria-controls="opciones" aria-activedescendant={shown && active >= 0 ? `opcion-${active}` : undefined}
         onChange={(e) => { setText(e.target.value); setOpen(true); setActive(-1); }} onKeyDown={keys} onBlur={close}
       />
       {text && <button type="button" className="tap" aria-label="Borrar" onClick={() => { setText(""); close(); field.current?.focus(); }}><Icon name="close" /></button>}
-      <button type="submit" className="tap" aria-label={short ? "Buscar" : "Explicar"}><Icon name={short ? "search" : "go"} /></button>
+      <button type="submit" className="tap" aria-label={mode ? "Abrir un texto de ese tema" : long ? "Explicar el texto" : "Buscar"}><Icon name={mode || long ? "go" : "search"} /></button>
       <ul id="opciones" role="listbox" aria-label="Sugerencias" hidden={!shown}>
-        {options.map((w, i) => (
-          <li key={w} id={`opcion-${i}`} role="option" lang="en" aria-selected={i === active} onPointerDown={(e) => e.preventDefault()} onClick={() => send(w)}>{w}</li>
+        {options.map((o, i) => (
+          <li key={o.w + (o.es ? "-es" : "")} id={`opcion-${i}`} role="option" lang={o.es ? "es" : "en"} className={o.es && "es"} aria-selected={i === active} onPointerDown={(e) => e.preventDefault()} onClick={() => send(o)}>{o.w}</li>
         ))}
       </ul>
     </form>

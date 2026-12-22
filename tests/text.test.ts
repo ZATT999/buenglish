@@ -7,7 +7,7 @@ test("frases corrientes en español, aunque lleven «me» o «no»", () => {
   for (const s of ["No, me too.", "He quit.", "Tell me about it.", "No way!", "I love Los Angeles.", "Let me know", "Good idea", "Avocado toast", "He told me no", "Give me a hand"]) assert.ok(!looksSpanish(s), s);
 });
 test("una frase dudosa sigue al resto del texto", () => {
-  const all = ["Me duele la cabeza.", "Me equivoqué.", "Necesito ayuda."];
+  const all = ["Me duele la cabeza.", "No, café.", "Necesito ayuda."];
   assert.ok(!looksSpanish(all[1]));
   assert.ok(looksSpanish(all[1], all));
   assert.ok(!looksSpanish("No way!", ["No way!", "I love it.", "Gracias."]));

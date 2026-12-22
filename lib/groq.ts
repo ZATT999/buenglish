@@ -2,13 +2,17 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
-// De mejor a peor, según sus respuestas reales. Qwen explica mejor en español, pero la cuota gratis solo le da 1.000 tokens de salida
-// por minuto y Groq rechaza al instante lo que calcula que pasará de ahí: a menudo contesta gpt-oss, que gasta una parte en razonar.
-type Model = { id: string; thinks?: boolean; /** Solo para no dejar a nadie sin respuesta: sabe menos, y lo que dice no se guarda mucho tiempo. */ spare?: boolean };
-const TEXT: Model[] = [{ id: "qwen/qwen3.8-27b" }, { id: "openai/gpt-oss-120b", thinks: true }, { id: "openai/gpt-oss-20b", thinks: true, spare: true }];
+type Model = { id: string; thinks?: boolean };
+const QWEN: Model = { id: "qwen/qwen3.8-27b" }, OSS: Model = { id: "openai/gpt-oss-120b", thinks: true }, SMALL: Model = { id: "openai/gpt-oss-20b", thinks: true };
+// De mejor a peor, según sus respuestas reales. Qwen traduce mejor, pero gratis solo tiene 1.000 tokens de salida por minuto y Groq
+// rechaza al instante lo que calcula que pasará de ahí: a menudo contesta gpt-oss.
+const TEXT = [QWEN, OSS, SMALL];
+// En las fichas gpt-oss reconoce más usos: «still» también es «quieto». El pequeño no entra: inventaba significados («deal», repartir
+// madera), y es mejor esperar unos segundos que enseñar algo falso.
+const WORDS = [OSS, QWEN];
 const AUDIO: Model[] = [{ id: "whisper-large-v3" }, { id: "whisper-large-v3-turbo" }];
 /** Tokens que se reservan para razonar. */
-const THINK = 700;
+const THINK = 700, THINK_MORE = 1900;
 
 /** Tokens por minuto y modelo. Ninguna petición puede sumar más entre lo que envía y el máximo que pide de respuesta. */
 const TPM = 8000;
@@ -86,7 +90,8 @@ async function first<T>(models: Model[], path: string, body: (m: Model) => BodyI
       console.error("groq", m.id, r.status, code);
       if (r.status === 401) throw new AiError("Groq no aceptó la clave. Crea otra en console.groq.com/keys y cámbiala en GROQ_API_KEY.", 503);
       const large = r.status === 413 || /too large/i.test(String(json?.error?.message)); // no cabe ni con la cuota entera: esperar no sirve
-      if (large) miss = new AiError("Es demasiado largo para la cuota gratis. Pégalo por partes.", 413);
+      // De una palabra no tiene sentido decirlo: vale lo que falló antes
+      if (large) miss = models === WORDS ? miss : new AiError("Es demasiado largo para la cuota gratis. Pégalo por partes.", 413);
       else if (r.status === 429) {
         const s = Math.max(1, Math.ceil(Number(r.headers.get("retry-after")) || 60));
         resting.set(m.id, { until: Date.now() + s * 1000, day: /per day|\([A-Z]+D\)/.test(String(json?.error?.message)) });
@@ -114,37 +119,42 @@ type Ask<T> = {
   user: string;
   /** Tokens que puede ocupar la respuesta, sin contar lo que el modelo gaste en razonar. */
   room: number;
-  /** `spare`: contestó el modelo de reserva. */
-  read: (reply: unknown, spare: boolean) => T | undefined;
+  /** Es la ficha de una palabra, no un texto */
+  entry?: boolean;
+  /** Que razone más. Las frases y el español lo necesitan: deprisa, gpt-oss daba «me siento bueno» y «it makes me feel sorry» */
+  careful?: boolean;
+  /** Que invente en vez de explicar: menos previsible y con sitio para pensar el final. Lo escribe mejor gpt-oss que Qwen */
+  creative?: boolean;
+  read: (reply: unknown) => T | undefined;
   signal?: AbortSignal;
 };
 /** Pide a la IA un JSON que cumpla `schema` y que `read` dé por bueno. */
-export function ask<T>({ name, schema, system, user, room, read, signal }: Ask<T>): Promise<T> {
+export function ask<T>({ name, schema, system, user, room, entry, careful, creative, read, signal }: Ask<T>): Promise<T> {
   const { $schema, ...shape } = z.toJSONSchema(schema);
   const format = { type: "json_schema", json_schema: { name, strict: true, schema: shape } };
   const free = TPM - tokens(system + user + JSON.stringify(format));
   return first(
-    TEXT,
+    entry || creative ? WORDS : TEXT,
     "chat/completions",
     ({ id, thinks }) => JSON.stringify({
-      model: id, ...(thinks ? { reasoning_effort: "low", include_reasoning: false } : { reasoning_effort: "none" }),
-      temperature: 0.3, max_completion_tokens: Math.min(room + (thinks ? THINK : 0), free),
+      model: id, ...(thinks ? { reasoning_effort: careful ? "medium" : "low", include_reasoning: false } : { reasoning_effort: "none" }),
+      temperature: creative ? 0.7 : 0.3, max_completion_tokens: Math.min(room + (thinks ? (careful || creative ? THINK_MORE : THINK) : 0), free),
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: format,
     }),
-    (json, m) => {
+    (json) => {
       const { finish_reason, message } = json.choices?.[0] ?? {};
       if (finish_reason === "length") return undefined; // se quedó sin espacio: el JSON está cortado
-      try { return read(JSON.parse(message.content), !!m.spare); } catch (e) { if (e instanceof AiError) throw e; }
+      try { return read(JSON.parse(message.content)); } catch (e) { if (e instanceof AiError) throw e; }
     },
     signal,
   );
 }
 
 export type Heard = { text: string; words: { word: string; start: number; end: number }[] };
-type Whisper = { text?: string; words?: Heard["words"]; segments?: { text: string; start: number; end: number; no_speech_prob?: number; avg_logprob?: number; compression_ratio?: number }[] };
+type Whisper = { text?: string; language?: string; words?: Heard["words"]; segments?: { text: string; start: number; end: number; no_speech_prob?: number; avg_logprob?: number; compression_ratio?: number }[] };
 /** Lo que Whisper se inventa cuando nadie habla: lo aprendió de los subtítulos de YouTube. */
-const GHOST = /^(?:thank you(?: (?:so|very) much)?(?: for (?:watching|listening))?|thanks(?: for (?:watching|listening))?|(?:please )?(?:like and )?subscribe.*|(?:sub(?:title|bed|bing)|caption|transcri|translat).*|see you (?:next time|in the next.*)|bye(?: bye)?|you|okay|so|uh|um|the end|music|applause|silence)$/;
+const GHOST = /^(?:thank you(?: (?:so|very) much)?(?: for (?:watching|listening))?|thanks(?: for (?:watching|listening))?|(?:please )?(?:like and )?subscribe.*|(?:sub(?:title|bed|bing)|caption|transcri|translat).*|see you (?:next time|in the next.*)|bye(?: bye)?|you|okay|so|uh|um|the end|music|applause|silence|gracias(?: por ver.*)?|subtítulos.*|suscríbete.*|música|aplausos)$/;
 
 /** Quita los trozos que no son voz. */
 function voiceOnly({ text = "", words = [], segments = [] }: Whisper): Heard {
@@ -160,18 +170,23 @@ function voiceOnly({ text = "", words = [], segments = [] }: Whisper): Heard {
   };
 }
 
-/** Lo que se entiende de una grabación. No se le sugiere el texto esperado: oiría lo que espera. */
-export function hear(wav: Blob, signal?: AbortSignal): Promise<Heard> {
-  return first(
+/** Lo que se entiende de una grabación. No se le sugiere el texto esperado: oiría lo que espera. `either`: se habló en español o en inglés; si no, en inglés. */
+export async function hear(wav: Blob, signal?: AbortSignal, either = false): Promise<Heard> {
+  const listen = (language?: string) => first(
     AUDIO,
     "audio/transcriptions",
     ({ id }) => {
       const form = new FormData();
       form.append("file", wav, "voz.wav");
-      for (const [k, v] of [["model", id], ["language", "en"], ["temperature", "0"], ["response_format", "verbose_json"], ["timestamp_granularities[]", "word"], ["timestamp_granularities[]", "segment"]]) form.append(k, v);
+      for (const [k, v] of [["model", id], ...(language ? [["language", language]] : []), ["temperature", "0"], ["response_format", "verbose_json"], ["timestamp_granularities[]", "word"], ["timestamp_granularities[]", "segment"]]) form.append(k, v);
       return form;
     },
-    (json: Whisper) => (typeof json.text === "string" ? voiceOnly(json) : undefined),
+    (json: Whisper) => (typeof json.text === "string" ? { ...voiceOnly(json), language: json.language ?? "" } : undefined),
     signal,
   );
+  const { language, ...heard } = await listen(either ? undefined : "en");
+  // Si nadie le dice el idioma, una pregunta corta en español puede parecerle portugués o gallego
+  if (!either || !heard.text || /^(?:en|es|english|spanish)$/i.test(language)) return heard;
+  const { text, words } = await listen("es").catch(() => heard);
+  return { text, words };
 }
