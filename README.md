@@ -1,13 +1,13 @@
 # Buenglish
 
-**El inglés como suena, en español.** Una caja para todo: escribe una palabra, una frase o un texto, en inglés o en español, y te dice qué significa, cómo suena y qué tal lo pronuncias. Y textos sobre el tema que quieras para leer y escuchar.
+**El inglés como suena, en español.** Una caja para todo: escribe una palabra, una frase o un texto, en inglés o en español, y te dice qué significa, cómo suena y qué tal lo pronuncias. Y textos sobre el tema que quieras para leer, hablar y escuchar.
 
 El nombre une **buen** y ***English***. Es solo para inglés y español: en toda la página lo inglés va en blanco y lo español en ámbar.
 
 - **Una palabra o una frase corta en inglés** abre su ficha: significados por contexto, pronunciación escrita y hablada (EE. UU. y Reino Unido), frases típicas, otras maneras de decirlo y para qué sirve cada forma (*runs*, *ran*, *running*).
 - **En español** abre otra ficha: qué significa aquí y cada manera de decirlo en inglés según el caso, con su sonido y ejemplos. Lo que en Colombia se usa distinto (*me da pena*, *qué más*, *vaina*) está escrito a mano.
 - **Un texto** se ve en grande con la pronunciación debajo de cada palabra. La IA explica qué quiere decir cada frase en ese contexto y otras formas de decirla.
-- **Leer y escuchar**: escribes un tema y sale un texto en renglones cortos, como la letra de una canción. Puedes leerlo, con cómo suena y qué significa cada palabra, o escucharlo con una guía que habla mitad en español y mitad en inglés, y a la que le puedes preguntar.
+- **Leer, hablar y escuchar**: escribes un tema y sale un texto en renglones cortos, como la letra de una canción. Puedes leerlo, con cómo suena y qué significa cada palabra; decirlo en voz alta mientras las palabras se encienden según las dices, y repetir la que quede en rojo; o escucharlo con una guía que habla mitad en español y mitad en inglés, y a la que le puedes preguntar. Hay 150 textos escritos a mano; de cualquier otro tema, los escribe la IA.
 - **Practicar** te graba, te marca qué palabras salieron bien y cuáles no, y te dice qué hacer con la boca. La grabación se revisa en tu propio equipo.
 
 ### Qué tanto acierta «Practicar»

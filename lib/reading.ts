@@ -18,7 +18,7 @@ export const levelOf = (v: unknown): Level => LEVELS.find(([id]) => id === v)?.[
 export type Asked = { topic: string; level: Level; n: number };
 /** Qué se hace con el texto. */
 export type Mode = "leer" | "hablar" | "escuchar";
-export const modeOf = (v: unknown): Mode => (v === "escuchar" ? v : "leer");
+export const modeOf = (v: unknown): Mode => (v === "hablar" || v === "escuchar" ? v : "leer");
 const suffix = (mode: Mode) => (mode === "leer" ? "" : `&modo=${mode}`);
 /** Donde se elige de qué. */
 export const menuHref = (mode: Mode) => `/?leer${suffix(mode)}`;
